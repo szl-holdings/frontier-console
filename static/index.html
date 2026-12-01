@@ -93,7 +93,17 @@ const S={tab:"OVERVIEW",data:{},live:false};
 // The console deliberately has no invented fallback measurements.
 // A payload hash authenticates the HTTP response BODY against the attached
 // header; it is not a signature over the underlying model or fleet evidence.
-async function parseReceiptResponse(response){
+// Match the UTC response window used by tools/live_admission.py.
+function receiptTimestampFresh(ts, nowMs) {
+  if (typeof ts !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(ts)) return false;
+  const issuedMs = Date.parse(ts);
+  if (!Number.isFinite(issuedMs)) return false;
+  // Date.parse normalizes impossible dates such as February 30.
+  if (new Date(issuedMs).toISOString() !== ts.slice(0, -1) + ".000Z") return false;
+  const ageMs = nowMs - issuedMs;
+  return ageMs >= -120000 && ageMs <= 900000;
+}
+async function parseReceiptResponse(response, nowMs=Date.now()){
   if(!response.ok)throw Error("HTTP "+response.status);
   const header=(response.headers.get("X-SZL-Receipt")||"").trim().toLowerCase();
   if(!/^sha256:[0-9a-f]{64}$/.test(header))throw Error("missing or malformed response hash");
@@ -102,7 +112,9 @@ async function parseReceiptResponse(response){
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
   if(header!=="sha256:"+digest)throw Error("response hash mismatch");
   const payload=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
-  if(!payload||typeof payload!=="object"||payload.status!=="OK"||!payload.data)throw Error("response not OK");
+  if(!payload||typeof payload!=="object"||payload.status!=="OK")throw Error("response not OK");
+  if(!payload.data||typeof payload.data!=="object"||Array.isArray(payload.data))throw Error("API payload is not an object");
+  if(!receiptTimestampFresh(payload.ts,nowMs))throw Error("invalid or stale response timestamp");
   payload._rc=header;
   payload._integrity="BODY_HASH_MATCH";
   return payload;
