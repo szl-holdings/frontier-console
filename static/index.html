@@ -14,7 +14,7 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--mono);font-size:13px;line-height:1.45}
 a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
-header{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0b111a,#070b11)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0b111a,#070b11)}
 .brand{font-size:15px;font-weight:700;letter-spacing:.12em;color:var(--lime);text-shadow:0 0 14px rgba(118,185,0,.35)}
 .brand small{color:var(--dim);font-weight:400;letter-spacing:.04em}
 .pills{display:flex;gap:6px;flex-wrap:wrap}
@@ -22,13 +22,13 @@ header{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:
 .pill.g{color:var(--lime);border-color:rgba(118,185,0,.4)}
 .pill.t{color:var(--teal);border-color:rgba(0,201,167,.35)}
 #clock{margin-left:auto;color:var(--teal);font-size:12px;letter-spacing:.06em}
-nav{display:flex;gap:2px;padding:8px 18px 0;border-bottom:1px solid var(--line);background:var(--panel)}
-nav button{background:none;border:none;border-bottom:2px solid transparent;color:var(--dim);font-family:var(--mono);font-size:12px;letter-spacing:.1em;padding:8px 14px;cursor:pointer}
+nav{display:flex;flex-wrap:wrap;gap:2px;padding:8px 18px 0;border-bottom:1px solid var(--line);background:var(--panel)}
+nav button{min-height:44px;min-width:44px;background:none;border:none;border-bottom:2px solid transparent;color:var(--dim);font-family:var(--mono);font-size:12px;letter-spacing:.1em;padding:8px 14px;cursor:pointer}
 nav button.on{color:var(--lime);border-bottom-color:var(--lime);text-shadow:0 0 10px rgba(118,185,0,.3)}
 main{padding:18px;max-width:1280px;margin:0 auto}
 .grid{display:grid;gap:14px}
-.cols3{grid-template-columns:repeat(3,1fr)} .cols2{grid-template-columns:repeat(2,1fr)} @media(max-width:900px){.cols3,.cols2{grid-template-columns:1fr}}
-.panel{background:var(--panel);border:1px solid var(--line);padding:14px;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);position:relative}
+.cols3{grid-template-columns:repeat(3,minmax(0,1fr))} .cols2{grid-template-columns:repeat(2,minmax(0,1fr))} @media(max-width:900px){.cols3,.cols2{grid-template-columns:minmax(0,1fr)}}
+.panel{min-width:0;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);padding:14px;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);position:relative}
 .panel h2{font-size:11px;letter-spacing:.18em;color:var(--dim);margin-bottom:10px;text-transform:uppercase}
 .panel h2 b{color:var(--lime)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
@@ -46,14 +46,24 @@ tr:hover td{background:rgba(91,155,213,.05)}
 .tag.d{color:var(--dim);border-color:var(--line)}
 .receipt{margin-top:10px;padding-top:8px;border-top:1px dashed #233046;color:var(--faint);font-size:10px;letter-spacing:.03em;word-break:break-all}
 .knot{color:var(--line);letter-spacing:2px;text-align:center;padding:4px 0;font-size:10px}
-.ev{display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}
+.ev{display:flex;flex-wrap:wrap;gap:6px 10px;padding:5px 0;border-bottom:1px solid var(--line)}
 .ev .ts{color:var(--faint);white-space:nowrap;font-size:11px}
-.ev .kd{color:var(--teal);white-space:nowrap;font-size:11px;min-width:150px}
+.ev .kd{color:var(--teal);font-size:11px;min-width:150px}
 .big{font-size:26px;color:var(--lime);text-shadow:0 0 16px rgba(118,185,0,.3)}
 .sha{color:var(--amber);word-break:break-all}
 .muted{color:var(--dim)} .faint{color:var(--faint)}
 footer{padding:14px 18px;border-top:1px solid var(--line);color:var(--faint);font-size:11px;letter-spacing:.04em;display:flex;gap:14px;flex-wrap:wrap}
 #stale{display:none;background:#2a1f0a;border:1px solid rgba(255,180,84,.5);color:var(--amber);padding:8px 18px;font-size:12px;letter-spacing:.05em}
+.panel a,footer a{display:inline-block;max-width:100%;min-height:24px;overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+@media(max-width:600px){
+  header{gap:8px}
+  nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:4px 8px}
+  nav button{padding:6px 2px;letter-spacing:.04em}
+  main{padding:10px}
+  .ev .kd{min-width:0}
+  footer{gap:6px 12px;overflow-wrap:anywhere}
+}
 ul{list-style:none} ul li{padding:3px 0} ul li::before{content:':: ';color:var(--lime)}
 </style>
 </head>
@@ -69,7 +79,7 @@ ul{list-style:none} ul li{padding:3px 0} ul li::before{content:':: ';color:var(-
   <div id="clock">--:--:--Z</div>
 </header>
 <div id="stale">SOURCE / INTEGRITY WARNING. Retry every 30 seconds.</div>
-<nav id="tabs"></nav>
+<nav id="tabs" aria-label="Console views"></nav>
 <main id="view"></main>
 <footer>
   <span>SZL Holdings governed-AI estate</span><span>HTTP response body SHA-256 check is not a source signature or provenance proof</span>
@@ -132,8 +142,24 @@ async function pull(){
   render();
 }
 function tabBtns(){
-  const n=document.getElementById("tabs");n.innerHTML="";
-  TABS.forEach(t=>{const b=document.createElement("button");b.textContent=t;b.className=S.tab===t?"on":"";b.onclick=()=>{S.tab=t;render();tabBtns()};n.appendChild(b);});
+  const nav=document.getElementById("tabs");
+  nav.replaceChildren();
+  for(const tab of TABS){
+    const button=document.createElement("button");
+    button.type="button";
+    button.textContent=tab;
+    button.classList.toggle("on",tab===S.tab);
+    button.setAttribute("aria-pressed",String(tab===S.tab));
+    button.onclick=()=>{
+      S.tab=tab;
+      for(const item of nav.children){
+        item.classList.toggle("on",item===button);
+        item.setAttribute("aria-pressed",String(item===button));
+      }
+      render();
+    };
+    nav.appendChild(button);
+  }
 }
 function panel(title,inner,rc){return '<section class="panel"><h2>'+title+'</h2>'+inner+(rc?'<div class="receipt">receipt '+rc+'</div>':'')+'</section>'}
 function tile(k,v,cls){return '<div class="tile"><div class="k">'+k+'</div><div class="v '+(cls||"")+'">'+v+'</div></div>'}

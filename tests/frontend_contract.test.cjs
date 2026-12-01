@@ -210,3 +210,34 @@ test("mutation sentinels prove these tests catch bypassed verification and hidde
   const muted = await syntheticPull({ source: hidden, fleetSource: "SNAPSHOT" }).run();
   assert.equal(muted.stale.style.display, "none", "fixture must expose hidden-warning mutant");
 });
+
+
+test("changing console views preserves the active button and exposes its selected state", () => {
+  // Exercise the production handler without a browser, credentials or network.
+  const nav = {
+    children: [], replaceChildren() { this.children = []; },
+    appendChild(child) { this.children.push(child); }
+  };
+  const view = { innerHTML: "" };
+  const document = {
+    getElementById(id) { return id === "tabs" ? nav : view; },
+    createElement() {
+      const attributes = new Map();
+      return {
+        classList: { toggle() {} },
+        setAttribute(name, value) { attributes.set(name, value); },
+        getAttribute(name) { return attributes.get(name); }
+      };
+    }
+  };
+  const local = vm.createContext({ document });
+  vm.runInContext(match[1].slice(0, end), local, { timeout: 3000 });
+  vm.runInContext("tabBtns()", local);
+  assert.equal(nav.children.length, 6);
+  for (const button of [...nav.children]) {
+    button.onclick();
+    assert.ok(nav.children.includes(button));
+    assert.deepEqual(nav.children.filter(item => item.getAttribute("aria-pressed") === "true"), [button]);
+    assert.match(view.innerHTML, /FEEDS UNAVAILABLE/);
+  }
+});
