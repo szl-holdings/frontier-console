@@ -21,8 +21,12 @@ const parse = vm.runInContext("parseReceiptResponse", context);
 const notices = vm.runInContext("auditNotices", context);
 const receiptLabel = vm.runInContext("rcp", context);
 
+function utcNow() {
+  return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
 function response(payload, opts = {}) {
-  const bytes = Buffer.from(opts.bytes ?? JSON.stringify(payload), "utf8");
+  const bytes = Buffer.from(opts.bytes ?? JSON.stringify({ ts: utcNow(), ...payload }), "utf8");
   const signed = Buffer.from(opts.signedBytes ?? bytes);
   const hash = "sha256:" + createHash("sha256").update(signed).digest("hex");
   return {
@@ -57,6 +61,23 @@ test("missing and malformed headers fail closed", async () => {
 test("HTTP errors and non-OK envelopes fail closed", async () => {
   await assert.rejects(() => parse(response({ status: "OK", data: {} }, { ok: false, status: 503 })), /HTTP 503/);
   await assert.rejects(() => parse(response({ status: "UNAVAILABLE", data: {} })), /response not OK/);
+});
+
+test("browser uses release admission's UTC freshness window and object envelope", async () => {
+  const now = Date.parse("2026-12-01T09:00:00Z");
+  const check = (ts, data = {}) => parse(response({ status: "OK", ts, data }), now);
+  for (const ts of ["2026-12-01T08:45:00Z", "2026-12-01T09:02:00Z"]) {
+    assert.equal((await check(ts))._integrity, "BODY_HASH_MATCH");
+  }
+  for (const ts of [undefined, null, 123, "2026-02-30T09:00:00Z", "2026-12-01T09:00:00",
+    "2026-12-01T08:44:59Z", "2026-12-01T09:02:01Z"]) {
+    await assert.rejects(() => check(ts), /timestamp/);
+  }
+  await assert.rejects(() => parse(response({ status: "OK", data: {}, ts: "2026-02-30T09:00:00Z" }),
+    Date.parse("2026-03-02T09:00:00Z")), /timestamp/);
+  for (const data of [null, false, 1, "counts", []]) {
+    await assert.rejects(() => check("2026-12-01T09:00:00Z", data), /payload/);
+  }
 });
 
 test("browser without cryptographic hash support fails closed", async () => {
@@ -100,7 +121,7 @@ test("Models page markup is valid JavaScript after pre-existing parser repair", 
 // Exercise the *real browser pull() call path*, not just parseReceiptResponse().
 // It must actually invoke the parser and the visible audit-notice pathway.
 const JS_UNDER_TEST = match[1].slice(0, end);
-function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpoint = null, source = JS_UNDER_TEST } = {}) {
+function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpoint = null, overrides = {}, source = JS_UNDER_TEST } = {}) {
   const elements = new Map();
   function getElementById(id) {
     if (!elements.has(id)) elements.set(id, { innerHTML: "", textContent: "", style: {} });
@@ -124,7 +145,7 @@ function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpo
   const fetch = async url => {
     const endpoint = url.replace("/api/", "");
     if (!(endpoint in data)) throw Error("unrecognized test endpoint");
-    const payload = { status: "OK", data: data[endpoint] };
+    const payload = { status: "OK", data: data[endpoint], ts: utcNow(), ...overrides[endpoint] };
     const signedBytes = Buffer.from(JSON.stringify(payload));
     const bodyBytes = mutateAllBytes
       ? Buffer.from(JSON.stringify({ ...payload, data: { ...data[endpoint], tampered: true } }))
@@ -185,6 +206,16 @@ test("live fleet never promotes historical watcher PIDs to live UI", async () =>
   assert.match(view.innerHTML, /FLEET LANES<\/b> \/ live/);
   assert.match(view.innerHTML, /WATCHERS<\/b> \/ SNAPSHOT @ 2026-11-19T09:40Z/);
   assert.doesNotMatch(view.innerHTML, /WATCHERS<\/b> \/ live/);
+});
+
+test("browser pull withholds stale and malformed proof-critical feeds with matching hashes", async () => {
+  for (const override of [{ ts: "2001-01-01T00:00:00Z" }, { data: [] }, { ts: undefined }]) {
+    const result = await syntheticPull({ overrides: { governance: override } }).run();
+    assert.equal(result.live, false);
+    assert.match(result.stale.textContent, /UNAVAILABLE \/ UNVERIFIED API: governance/);
+    assert.match(result.view.innerHTML, /PROOF-CRITICAL FEEDS UNAVAILABLE/);
+    assert.doesNotMatch(result.view.innerHTML, /SCHOLAR-V1/);
+  }
 });
 
 test("browser pull with one failing proof-critical API withholds cards", async () => {
