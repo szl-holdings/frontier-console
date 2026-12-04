@@ -315,6 +315,21 @@ def healthz():
     return health()
 
 
+@app.get("/readyz")
+def readyz():
+    """Operator-plane readiness with production authorization held explicitly."""
+    return receipted({
+        "app": "frontier-console",
+        "version": APP_VERSION,
+        "ready": True,
+        "operationalReady": True,
+        "productionReady": False,
+        "productionDisposition": "HOLD",
+        "productionAuthorization": False,
+        "ts": _now(),
+    })
+
+
 @app.get("/api/estate")
 def estate():
     return receipted({"github": _cache("gh", _gh_stats), "site": ESTATE_FALLBACK, "doctrine": GOVERNANCE["doctrine"]})
