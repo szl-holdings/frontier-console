@@ -1,0 +1,9 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist public Hugging Face Space git revision SHA1 in source parity documentation"
+regexTarget = "match"
+regexes = [
+    '''API: `3d6359b89f3fec48d5ffbc8e5a90caa5844a7fbf`'''
+]
