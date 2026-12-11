@@ -66,6 +66,8 @@ footer{padding:14px 18px;border-top:1px solid var(--line);color:var(--faint);fon
 }
 ul{list-style:none} ul li{padding:3px 0} ul li::before{content:':: ';color:var(--lime)}
 </style>
+  <meta name="szl-space-slug" content="frontier-console" data-szl-space-holo-v2="true" />
+  <link rel="stylesheet" href="./szl-space-hologram.css" data-szl-space-holo-v2="style" />
 </head>
 <body>
 <header>
@@ -246,5 +248,6 @@ function render(){
 function tick(){document.getElementById("clock").textContent=new Date().toISOString().slice(11,19)+"Z"}
 setInterval(tick,1000);tick();tabBtns();pull();setInterval(pull,30000);
 </script>
+  <script src="./szl-space-hologram.js" defer data-szl-space-holo-v2="script"></script>
 </body>
 </html>
