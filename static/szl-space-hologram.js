@@ -71,7 +71,9 @@
     return result >>> 0;
   }
   function spaceSlug() {
-    var rootSlug = document.documentElement.dataset.szlSpaceSlug;\n    var bodySlug = document.body && document.body.dataset ? document.body.dataset.szlSpaceSlug : "";\n    var declared = rootSlug || bodySlug;
+    var rootSlug = document.documentElement.dataset.szlSpaceSlug;
+    var bodySlug = document.body && document.body.dataset ? document.body.dataset.szlSpaceSlug : "";
+    var declared = rootSlug || bodySlug;
     if (declared) return slug(declared);
     var host = location.hostname.toLowerCase();
     var match = host.match(/^(?:szlholdings|szl-holdings)-(.+)\.hf\.space$/);

@@ -28,7 +28,22 @@ TIMEOUT_S = 8
 MAX_TIMESTAMP_AGE_S = 900
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
 SHA256_HEADER = re.compile(r"^sha256:([0-9a-f]{64})$")
-SCRIPT = re.compile(rb"<script(?:\s[^>]*)?>(.*?)</script\s*>", re.I | re.S)
+MAX_SCRIPT_BLOCKS = 256
+SCRIPT = re.compile(
+    rb"<script(?P<attrs>\s[^>]*)?>(?P<body>.*?)</script\s*>", re.I | re.S
+)
+SCRIPT_TYPE = re.compile(
+    rb"""(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I
+)
+CLASSIC_JAVASCRIPT_TYPES = frozenset(
+    {
+        b"",
+        b"text/javascript",
+        b"application/javascript",
+        b"text/ecmascript",
+        b"application/ecmascript",
+    }
+)
 
 
 def sha256(data: bytes) -> str:
@@ -76,15 +91,38 @@ def timestamp_fresh(ts: Any, *, now: datetime) -> bool:
     return -120 <= age_s <= MAX_TIMESTAMP_AGE_S
 
 
+def _classic_javascript(attrs: bytes) -> bool:
+    """Return whether a script tag carries classic executable JavaScript."""
+    match = SCRIPT_TYPE.search(attrs)
+    if not match:
+        return True
+    value = next((group for group in match.groups() if group is not None), b"")
+    return value.strip().lower() in CLASSIC_JAVASCRIPT_TYPES
+
+
 def script_syntax_ok(html: bytes) -> bool:
-    """Check the ACTUAL inline JavaScript syntax using Node without executing it."""
-    parts = SCRIPT.findall(html)
-    if len(parts) != 1:
+    """Check classic inline JavaScript in one shared browser lexical scope.
+
+    Empty external asset tags are skipped. Data blocks such as JSON-LD and
+    module blocks are outside this classic-script check. All classic blocks
+    are combined before one bounded Node syntax check, which catches duplicate
+    top-level let, const, and class declarations across blocks. A page with
+    no classic inline JavaScript still fails closed.
+    """
+    matches = list(SCRIPT.finditer(html))
+    if not matches or len(matches) > MAX_SCRIPT_BLOCKS:
+        return False
+    parts = [
+        match.group("body")
+        for match in matches
+        if match.group("body").strip() and _classic_javascript(match.group("attrs") or b"")
+    ]
+    if not parts:
         return False
     try:
         p = subprocess.run(
             ["node", "--check", "-"],
-            input=parts[0],
+            input=b"\n".join(parts),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=TIMEOUT_S,
