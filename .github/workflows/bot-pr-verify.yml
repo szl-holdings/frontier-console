@@ -1,0 +1,155 @@
+# Verifies the open bot-authored PR (author: stephenlutar2-hash).
+#
+# Root cause this addresses: bot PRs in this repository have historically
+# reported zero check runs (the LAP154V "bot-PR CI never-runs" seam; pattern
+# ported from szl-lake#128 sync-pr-verify per owner GO lap115web). This gate
+# runs the SAME blocking commands as the offline-contract job of
+# source-contract.yml against the pinned head of the lowest-numbered open
+# bot PR and publishes real check runs plus a PASS/FAIL verdict comment into
+# that PR. No secret is introduced. Fail-closed: a gate failure fails this
+# workflow run (visible red in Actions) AND posts a FAIL comment; no verdict
+# is manufactured.
+#
+# Honest scope: these are the offline-contract blocking commands only
+# (py_compile app.py; unittest discover tests; node --test
+# tests/frontend_contract.test.cjs). The installed-image job (uv lock check +
+# Docker smoke), gitleaks, trivy, and the holographic-space-v2 contract are
+# NOT run here and no equivalence with them is claimed. If more than one bot
+# PR is open, the lowest-numbered PR is verified this run and the remainder
+# are named for later runs.
+name: bot-pr-verify
+on:
+  schedule: [{ cron: "17 */6 * * *" }]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Find the open bot PR and pin its head SHA
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PR_JSON="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --author stephenlutar2-hash --json number,headRefOid --limit 20)"
+          COUNT="$(printf '%s' "$PR_JSON" | jq 'length')"
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::notice::No open bot PR by stephenlutar2-hash; nothing to verify."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            FIRST="$(printf '%s' "$PR_JSON" | jq -c 'sort_by(.number) | .[0]')"
+            PR="$(printf '%s' "$FIRST" | jq -r '.number')"
+            SHA="$(printf '%s' "$FIRST" | jq -r '.headRefOid')"
+            if [ -z "$PR" ] || [ "$PR" = "null" ] || [ -z "$SHA" ] || [ "$SHA" = "null" ]; then
+              echo "::error::The open bot PR did not yield a usable number and head SHA."
+              exit 1
+            fi
+            if [ "$COUNT" -gt 1 ]; then
+              echo "::notice::$COUNT open bot PRs; verifying #$PR this run, remainder on later runs."
+            fi
+            echo "Bot PR #$PR found; verifying pinned head $SHA."
+            {
+              echo "number=$PR"
+              echo "sha=$SHA"
+              echo "skip=false"
+            } >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.find.outputs.skip != 'true'
+        with:
+          ref: ${{ steps.find.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.find.outputs.skip != 'true'
+        with:
+          python-version: '3.11.18'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.find.outputs.skip != 'true'
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Compile source without importing dependencies (blocking)
+        id: py_compile_gate
+        if: steps.find.outputs.skip != 'true'
+        continue-on-error: true
+        run: python3 -m py_compile app.py
+      - name: Python unit and contract tests (blocking)
+        id: unittest_gate
+        if: steps.find.outputs.skip != 'true'
+        continue-on-error: true
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Front-end JavaScript contract (blocking)
+        id: node_gate
+        if: steps.find.outputs.skip != 'true'
+        continue-on-error: true
+        run: node --test tests/frontend_contract.test.cjs
+      - name: Publish bot-pr-gate / py_compile app.py check run
+        if: ${{ !cancelled() && steps.find.outputs.skip != 'true' && (steps.py_compile_gate.outcome == 'success' || steps.py_compile_gate.outcome == 'failure') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.find.outputs.sha }}
+          CONCLUSION: ${{ steps.py_compile_gate.outcome }}
+          CHECK_NAME: bot-pr-gate / py_compile app.py
+        run: |
+          set -euo pipefail
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          COMPLETED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          SUMMARY="Actual outcome of the blocking command 'python3 -m py_compile app.py' on $HEAD_SHA (Python 3.11.18): $CONCLUSION. Workflow run: $RUN_URL. This is the offline-contract gate only, not installed-image, gitleaks, trivy, or any matrix."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" -f head_sha="$HEAD_SHA" -f name="$CHECK_NAME" -f status=completed -f conclusion="$CONCLUSION" -f completed_at="$COMPLETED_AT" -f details_url="$RUN_URL" -f "output[title]=$CHECK_NAME: $CONCLUSION" -f "output[summary]=$SUMMARY"
+      - name: Publish bot-pr-gate / unittest tests check run
+        if: ${{ !cancelled() && steps.find.outputs.skip != 'true' && (steps.unittest_gate.outcome == 'success' || steps.unittest_gate.outcome == 'failure') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.find.outputs.sha }}
+          CONCLUSION: ${{ steps.unittest_gate.outcome }}
+          CHECK_NAME: bot-pr-gate / unittest tests
+        run: |
+          set -euo pipefail
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          COMPLETED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          SUMMARY="Actual outcome of the blocking command 'python3 -m unittest discover -s tests -p test_*.py' on $HEAD_SHA (Python 3.11.18): $CONCLUSION. Workflow run: $RUN_URL. This is the offline-contract gate only, not installed-image, gitleaks, trivy, or any matrix."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" -f head_sha="$HEAD_SHA" -f name="$CHECK_NAME" -f status=completed -f conclusion="$CONCLUSION" -f completed_at="$COMPLETED_AT" -f details_url="$RUN_URL" -f "output[title]=$CHECK_NAME: $CONCLUSION" -f "output[summary]=$SUMMARY"
+      - name: Publish bot-pr-gate / node frontend contract check run
+        if: ${{ !cancelled() && steps.find.outputs.skip != 'true' && (steps.node_gate.outcome == 'success' || steps.node_gate.outcome == 'failure') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.find.outputs.sha }}
+          CONCLUSION: ${{ steps.node_gate.outcome }}
+          CHECK_NAME: bot-pr-gate / node frontend contract
+        run: |
+          set -euo pipefail
+          RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          COMPLETED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          SUMMARY="Actual outcome of the blocking command 'node --test tests/frontend_contract.test.cjs' on $HEAD_SHA (Node 24.22.3): $CONCLUSION. Workflow run: $RUN_URL. This is the offline-contract gate only, not installed-image, gitleaks, trivy, or any matrix."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/check-runs" -f head_sha="$HEAD_SHA" -f name="$CHECK_NAME" -f status=completed -f conclusion="$CONCLUSION" -f completed_at="$COMPLETED_AT" -f details_url="$RUN_URL" -f "output[title]=$CHECK_NAME: $CONCLUSION" -f "output[summary]=$SUMMARY"
+      - name: Enforce blocking gate outcomes
+        if: ${{ !cancelled() && steps.find.outputs.skip != 'true' }}
+        env:
+          PY_COMPILE_OUTCOME: ${{ steps.py_compile_gate.outcome }}
+          UNITTEST_OUTCOME: ${{ steps.unittest_gate.outcome }}
+          NODE_OUTCOME: ${{ steps.node_gate.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$PY_COMPILE_OUTCOME" != "success" ] || [ "$UNITTEST_OUTCOME" != "success" ] || [ "$NODE_OUTCOME" != "success" ]; then
+            echo "::error::Blocking gates did not all succeed (py_compile=$PY_COMPILE_OUTCOME, unittest=$UNITTEST_OUTCOME, node=$NODE_OUTCOME); refusing PASS."
+            exit 1
+          fi
+      - name: Post PASS verdict
+        if: success() && steps.find.outputs.skip != 'true' && steps.py_compile_gate.outcome == 'success' && steps.unittest_gate.outcome == 'success' && steps.node_gate.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh pr comment "${{ steps.find.outputs.number }}" --body "bot-pr-verify PASS at $(date -u +%FT%TZ): offline-contract gates green on pinned head ${{ steps.find.outputs.sha }} (py_compile app.py; unittest discover tests; node --test tests/frontend_contract.test.cjs). Real check runs 'bot-pr-gate / py_compile app.py', 'bot-pr-gate / unittest tests', 'bot-pr-gate / node frontend contract' were published from actual gate outcomes. Scope: offline-contract commands only; installed-image, gitleaks, trivy, and the holographic-space-v2 contract are NOT covered and no equivalence is claimed. Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Post FAIL verdict
+        if: failure() && steps.find.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr comment "${{ steps.find.outputs.number }}" --body "bot-pr-verify FAIL at $(date -u +%FT%TZ): setup, a blocking offline-contract gate, or required check-run publication did not complete successfully on the bot PR head. Skipped gates have no check run; no installed-image/gitleaks/trivy or matrix result is claimed. See the run log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+          exit 1
