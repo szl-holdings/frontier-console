@@ -74,6 +74,22 @@ class EnvelopeTests(unittest.TestCase):
         self.assertTrue(admission.script_syntax_ok(b"<script>const x=1;</script>"))
         self.assertFalse(admission.script_syntax_ok(b"<script>const x=(;</script>"))
         self.assertFalse(admission.script_syntax_ok(b"<div>No script</div>"))
+        # External asset tags (empty inline content) are skipped; every
+        # non-empty inline block must parse (SZL Public Experience v3 fabric
+        # loader joined the page via PR #32).
+        self.assertTrue(
+            admission.script_syntax_ok(
+                b'<script>const x=1;</script><script src="./szl-space-hologram.js" defer></script>'
+            )
+        )
+        self.assertFalse(
+            admission.script_syntax_ok(
+                b"<script>const x=1;</script><script>const y=(;</script>"
+            )
+        )
+        self.assertFalse(
+            admission.script_syntax_ok(b'<script src="./a.js" defer></script>')
+        )
 
 
 class AdmissionTests(unittest.TestCase):

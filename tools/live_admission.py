@@ -77,22 +77,35 @@ def timestamp_fresh(ts: Any, *, now: datetime) -> bool:
 
 
 def script_syntax_ok(html: bytes) -> bool:
-    """Check the ACTUAL inline JavaScript syntax using Node without executing it."""
+    """Check the ACTUAL inline JavaScript syntax using Node without executing it.
+
+    Every non-empty inline <script> block must parse; external asset tags
+    (src=..., empty inline content, e.g. the SZL Public Experience v3
+    holographic fabric loader) carry no inline JavaScript and are skipped.
+    A page with no inline JavaScript at all still fails, as before.
+    """
     parts = SCRIPT.findall(html)
-    if len(parts) != 1:
+    if not parts:
         return False
-    try:
-        p = subprocess.run(
-            ["node", "--check", "-"],
-            input=parts[0],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=TIMEOUT_S,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return p.returncode == 0
+    checked = 0
+    for part in parts:
+        if not part.strip():
+            continue
+        try:
+            p = subprocess.run(
+                ["node", "--check", "-"],
+                input=part,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=TIMEOUT_S,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if p.returncode != 0:
+            return False
+        checked += 1
+    return checked > 0
 
 
 def _result(checks: dict[str, dict[str, str]], name: str, ok: bool, detail: str) -> None:
