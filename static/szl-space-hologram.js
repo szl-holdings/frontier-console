@@ -17,39 +17,39 @@
   // linework (color-silver-300 or -100). No coral (the fabric draws no single node), no gold, no
   // violet or cyan. Keys, labels, motifs and the FNV-1a palette index are unchanged.
   var CURATED = {
-    "a11oy": ["A11oy", "command-grid", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "a11oy-enterprise": ["A11oy Enterprise", "command-grid", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "lyte": ["Lyte", "signal-aurora", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "lyte-lattice": ["Lyte Lattice", "signal-aurora", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "vessels": ["Vessels", "bathymetric-radar", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "terra": ["Terra", "parcel-topography", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "szl-real-estate": ["Terra Real Estate", "parcel-topography", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "aegis": ["Aegis", "threat-lattice", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "prism-counsel": ["PRISM Counsel", "case-lines", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "counsel": ["PRISM Counsel", "case-lines", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "carlota-jo": ["Carlota Jo", "editorial-orbit", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "nexus": ["Nexus", "graph-mesh", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "a11oy-factory": ["A11oy Factory", "build-circuit", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "szl-command-lab": ["SZL Command Lab", "build-circuit", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "ouroboros": ["Ouroboros", "recursive-weave", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "szl-khipu": ["SZL KHIPU", "recursive-weave", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "killinchu": ["Killinchu", "agent-swarm", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    "immune": ["IMMUNE", "cell-membrane", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    "governed-receipt-verifier": ["Governed Receipt Verifier", "checksum-ledger", "var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"]
+    "a11oy": ["A11oy", "command-grid", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "a11oy-enterprise": ["A11oy Enterprise", "command-grid", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "lyte": ["Lyte", "signal-aurora", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "lyte-lattice": ["Lyte Lattice", "signal-aurora", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "vessels": ["Vessels", "bathymetric-radar", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "terra": ["Terra", "parcel-topography", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "szl-real-estate": ["Terra Real Estate", "parcel-topography", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "aegis": ["Aegis", "threat-lattice", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "prism-counsel": ["PRISM Counsel", "case-lines", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "counsel": ["PRISM Counsel", "case-lines", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "carlota-jo": ["Carlota Jo", "editorial-orbit", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "nexus": ["Nexus", "graph-mesh", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "a11oy-factory": ["A11oy Factory", "build-circuit", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "szl-command-lab": ["SZL Command Lab", "build-circuit", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "ouroboros": ["Ouroboros", "recursive-weave", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "szl-khipu": ["SZL KHIPU", "recursive-weave", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "killinchu": ["Killinchu", "agent-swarm", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    "immune": ["IMMUNE", "cell-membrane", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    "governed-receipt-verifier": ["Governed Receipt Verifier", "checksum-ledger", "var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"]
   };
   var PALETTES = [
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-100)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"],
-    ["var(--bg)", "var(--surface)", "var(--text)", "var(--text-sub)", "var(--link)", "var(--color-silver-300)"]
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-100, var(--color-silver-300, #b8c1cc))"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"],
+    ["var(--bg, #070b11)", "var(--surface, #0d131c)", "var(--text, #e8eef5)", "var(--text-sub, #8b97a8)", "var(--link, #5b9bd5)", "var(--color-silver-300, #b8c1cc)"]
   ];
   var MOTIFS = ["command-grid", "signal-aurora", "bathymetric-radar", "parcel-topography", "threat-lattice", "case-lines", "editorial-orbit", "graph-mesh", "build-circuit", "recursive-weave", "agent-swarm", "cell-membrane", "checksum-ledger"];
   var LINKS = [
@@ -71,7 +71,9 @@
     return result >>> 0;
   }
   function spaceSlug() {
-    var declared = document.documentElement.dataset.szlSpaceSlug || document.body && document.body.dataset ? document.body.dataset.szlSpaceSlug : "";
+    var rootSlug = document.documentElement.dataset.szlSpaceSlug;
+    var bodySlug = document.body && document.body.dataset ? document.body.dataset.szlSpaceSlug : "";
+    var declared = rootSlug || bodySlug;
     if (declared) return slug(declared);
     var host = location.hostname.toLowerCase();
     var match = host.match(/^(?:szlholdings|szl-holdings)-(.+)\.hf\.space$/);

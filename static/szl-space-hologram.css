@@ -10,13 +10,13 @@
      (teal: kicker, skip link, native controls), linework color-silver-300, focus --focus.
      Lines, fields, glows and dot fields are silver. No coral: the fabric has no single node
      element. Motifs (geometry) carry each Space's identity. */
-  --szl-space-bg: var(--bg);
-  --szl-space-surface: var(--surface);
-  --szl-space-fg: var(--text);
-  --szl-space-muted: var(--text-sub);
-  --szl-space-accent: var(--link);
-  --szl-space-accent-2: var(--color-silver-300);
-  --szl-space-focus: var(--focus);
+  --szl-space-bg: var(--bg, #070b11);
+  --szl-space-surface: var(--surface, #0d131c);
+  --szl-space-fg: var(--text, #e8eef5);
+  --szl-space-muted: var(--text-sub, #8b97a8);
+  --szl-space-accent: var(--link, #5b9bd5);
+  --szl-space-accent-2: var(--color-silver-300, #b8c1cc);
+  --szl-space-focus: var(--focus, #00c9a7);
   --szl-space-x: 52vw;
   --szl-space-y: 30vh;
   --szl-space-nx: 0;
@@ -130,7 +130,7 @@ html[data-szl-space-motif="checksum-ledger"] .szl-space-field { background: repe
 }
 .szl-space-kicker { color: var(--szl-space-accent); font-size: .72rem; font-weight: 760; letter-spacing: .18em; text-transform: uppercase; }
 .szl-space-gradient-text { color: var(--szl-space-fg); background: linear-gradient(110deg, var(--szl-space-fg), var(--szl-space-fg) 58%, var(--szl-space-muted)); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-.szl-space-skip-link { position: fixed; top: 8px; left: 8px; z-index: 2147483647; padding: 10px 14px; border: 2px solid var(--szl-space-accent); border-radius: 9px; color: var(--szl-space-bg); background: var(--szl-space-accent); font: 700 14px/1.2 var(--font-body); text-decoration: none; transform: translateY(-160%); transition: transform .15s ease; }
+.szl-space-skip-link { position: fixed; top: 8px; left: 8px; z-index: 2147483647; padding: 10px 14px; border: 2px solid var(--szl-space-accent); border-radius: 9px; color: var(--szl-space-bg); background: var(--szl-space-accent); font: 700 14px/1.2 var(--font-body, var(--mono, ui-monospace, monospace)); text-decoration: none; transform: translateY(-160%); transition: transform .15s ease; }
 .szl-space-skip-link:focus { transform: translateY(0); }
 html[data-szl-space-holo-v2="true"] :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible { outline: 3px solid var(--szl-space-focus) !important; outline-offset: 4px !important; }
 html[data-szl-space-power="low"] .szl-space-scan, html[data-szl-space-power="low"] .szl-space-beam { display: none; }
@@ -167,7 +167,7 @@ html[data-szl-space-state="paused"] #szl-space-holo-v2-ambient > span { animatio
 }
 @media print {
   szl-space-ecosystem-bar, #szl-space-holo-v2-ambient, .szl-space-skip-link { display: none !important; }
-  html[data-szl-space-holo-v2="true"], html[data-szl-space-holo-v2="true"] body { color: var(--color-gray-900) !important; background: var(--color-white) !important; }
+  html[data-szl-space-holo-v2="true"], html[data-szl-space-holo-v2="true"] body { color: var(--color-gray-900, #111827) !important; background: var(--color-white, #ffffff) !important; }
 }
 
 /*
