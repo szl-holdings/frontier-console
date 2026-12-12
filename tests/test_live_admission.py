@@ -74,9 +74,8 @@ class EnvelopeTests(unittest.TestCase):
         self.assertTrue(admission.script_syntax_ok(b"<script>const x=1;</script>"))
         self.assertFalse(admission.script_syntax_ok(b"<script>const x=(;</script>"))
         self.assertFalse(admission.script_syntax_ok(b"<div>No script</div>"))
-        # External asset tags (empty inline content) are skipped; every
-        # non-empty inline block must parse (SZL Public Experience v3 fabric
-        # loader joined the page via PR #32).
+        # External asset tags are skipped, while classic inline blocks share
+        # one browser lexical scope and are checked together.
         self.assertTrue(
             admission.script_syntax_ok(
                 b'<script>const x=1;</script><script src="./szl-space-hologram.js" defer></script>'
@@ -84,11 +83,32 @@ class EnvelopeTests(unittest.TestCase):
         )
         self.assertFalse(
             admission.script_syntax_ok(
+                b"<script>const x=1;</script><script>const x=2;</script>"
+            )
+        )
+        self.assertFalse(
+            admission.script_syntax_ok(
                 b"<script>const x=1;</script><script>const y=(;</script>"
+            )
+        )
+        self.assertTrue(
+            admission.script_syntax_ok(
+                b'<script type="application/ld+json">{"@context":"https://schema.org"}</script>'
+                b"<script>const x=1;</script>"
+            )
+        )
+        self.assertFalse(
+            admission.script_syntax_ok(
+                b'<script type="application/ld+json">{"@context":"https://schema.org"}</script>'
             )
         )
         self.assertFalse(
             admission.script_syntax_ok(b'<script src="./a.js" defer></script>')
+        )
+        self.assertFalse(
+            admission.script_syntax_ok(
+                b"<script>var x=1;</script>" * (admission.MAX_SCRIPT_BLOCKS + 1)
+            )
         )
 
 
