@@ -18,6 +18,10 @@ Receipts-native observability console for the SZL Holdings governed-AI estate. O
 
 Doctrine v11: deny by default, fail closed, honest UNKNOWN over fabricated green. Every /api/* response carries an X-SZL-Receipt header (sha256 of the raw body). If a live probe fails, the console shows a labeled SNAPSHOT or UNKNOWN, never a fabricated green.
 
+## Scope and data boundary
+
+Whether the repository is non-clinical is UNKNOWN. Personal and confidential data are out of scope. All public endpoints run on public data only.
+
 ## Stack
 
 - Back end: FastAPI + uvicorn (app.py). Live probes: HF hub anonymous read, GitHub org API, Salad fleet when SALAD_API_KEY is set. Baked hash-pinned estate receipts.
