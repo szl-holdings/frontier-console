@@ -304,6 +304,16 @@ def index():
     return FileResponse("static/index.html")
 
 
+@app.api_route("/szl-space-hologram.css", methods=["GET", "HEAD"], include_in_schema=False)
+def viewer_stylesheet():
+    return FileResponse("static/szl-space-hologram.css", media_type="text/css")
+
+
+@app.api_route("/szl-space-hologram.js", methods=["GET", "HEAD"], include_in_schema=False)
+def viewer_script():
+    return FileResponse("static/szl-space-hologram.js", media_type="text/javascript")
+
+
 @app.get("/api/health")
 def health():
     return receipted({"app": "frontier-console", "version": APP_VERSION, "uptime_s": round(time.time() - START_TS, 1), "self_sha256": SELF_SHA256, "ts": _now()})
