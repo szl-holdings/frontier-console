@@ -23,6 +23,10 @@ class FakeFastAPI:
     def __init__(self, *args, **kwargs):
         self.paths = []
 
+    def api_route(self, path, *, methods, include_in_schema):
+        self.paths.append(path)
+        return lambda handler: handler
+
     def get(self, path, *args, **kwargs):
         self.paths.append(path)
         return lambda handler: handler
@@ -64,6 +68,16 @@ class FrontierConsoleContractTests(unittest.TestCase):
             response.headers["X-SZL-Receipt"],
             "sha256:" + hashlib.sha256(response.body).hexdigest(),
         )
+
+    def test_viewer_routes_match_page_and_docker_context(self):
+        page = (ROOT / "static/index.html").read_text(encoding="utf-8")
+        rules = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        for ext in ("js", "css"):
+            name = "szl-space-hologram." + ext
+            self.assertIn("./" + name, page)
+            self.assertIn("/" + name, self.module.app.paths)
+            self.assertIn("!static/" + name, rules)
+            self.assertGreater((ROOT / "static" / name).stat().st_size, 0)
 
     def test_self_hash_matches_source(self):
         self.assertEqual(
