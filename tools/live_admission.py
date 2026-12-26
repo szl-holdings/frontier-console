@@ -14,6 +14,7 @@ import subprocess
 import sys
 import urllib.request
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
 
@@ -23,6 +24,7 @@ SPACE_API = "https://huggingface.co/api/spaces/" + SPACE
 SPACE_HUB = "https://huggingface.co/spaces/" + SPACE
 LIVE_URL = "https://szlholdings-frontier-console.hf.space"
 ENDPOINTS = ("health", "estate", "hf", "fleet", "mesh", "governance")
+VIEWER = {"css": "text/css", "js": "text/javascript"}
 MAX_BODY = 2_000_000
 TIMEOUT_S = 8
 MAX_TIMESTAMP_AGE_S = 900
@@ -50,12 +52,44 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class _NoLiveRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        raise ValueError("live endpoint redirected")
+
+
+class _ViewerLinks(HTMLParser):
+    """Inspect markup only. Never turn a URL from a page into a probe target."""
+
+    def __init__(self):
+        super().__init__()
+        self.css = []
+        self.js = []
+        self.has_base = False
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        if tag == "base" and "href" in values:
+            self.has_base = True
+        if tag == "link" and "stylesheet" in (values.get("rel") or "").lower().split():
+            self.css.append(values.get("href"))
+        if tag == "script":
+            self.js.append(values.get("src"))
+
+    def linked(self, suffix):
+        links = self.css if suffix == "css" else self.js
+        name = "szl-space-hologram." + suffix
+        return not self.has_base and sum(ref in (name, "./" + name, "/" + name) for ref in links) == 1
+
+
 def fetch(url: str) -> tuple[bytes, dict[str, str]]:
     """Fetch a fixed, public URL; reject oversized or non-200 responses."""
     request = urllib.request.Request(
         url, headers={"User-Agent": "szl-frontier-live-admission/1", "Accept": "*/*"}
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+    # Hub resolve URLs may redirect to storage. Live routes must serve directly.
+    opener = (urllib.request.build_opener(_NoLiveRedirect()).open
+              if url.startswith(LIVE_URL + "/") else urllib.request.urlopen)
+    with opener(request, timeout=TIMEOUT_S) as response:
         status = response.status
         if status != 200:
             raise ValueError("HTTP status not 200")
@@ -234,6 +268,35 @@ def assess(
         page is not None and js_valid(page),
         "actual served inline JavaScript must parse under Node --check",
     )
+
+    links = _ViewerLinks()
+    try:
+        links.feed((page or b"").decode("utf-8"))
+        links.close()
+    except (UnicodeError, ValueError, AssertionError):
+        links = _ViewerLinks()
+    for suffix, mime in VIEWER.items():
+        name = "viewer_" + suffix
+        filename = "szl-space-hologram." + suffix
+        _result(checks, name + "_linked", links.linked(suffix),
+                "one local viewer reference required without a base override")
+        try:
+            source = (root / "static" / filename).read_bytes()
+        except OSError:
+            source = None
+        pinned = (safe_read(name + "_pinned_hub_read",
+                            SPACE_HUB + "/resolve/" + hub_sha + "/static/" + filename)
+                  if hub_sha else None)
+        _result(checks, name + "_source_parity", bool(source) and pinned == source,
+                "nonempty checkout bytes must match the immutable Space source")
+        try:
+            body, headers = read(LIVE_URL + "/" + filename)
+            served_type = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            _result(checks, name + "_served", bool(source) and body == source and served_type == mime,
+                    "expected " + mime + " and checkout bytes, served sha256=" + sha256(body))
+        except Exception as exc:
+            _result(checks, name + "_served", False,
+                    "live asset unavailable (" + type(exc).__name__ + ")")
 
     expected_version = None
     if hub_app is not None:

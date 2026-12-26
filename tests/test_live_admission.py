@@ -20,9 +20,14 @@ def api_response(data, *, ts="2026-11-19T16:00:00Z"):
     return body, {"x-szl-receipt": "sha256:" + hashlib.sha256(body).hexdigest()}
 
 
+VIEWER = {"css": (b"body{}", "text/css"), "js": (b"void 0", "text/javascript")}
+
+
 def fixture(fleet_source="live"):
     local_app = b'APP_VERSION = "1.3.1"\n'
-    local_html = b'<html><script>const message="healthy";</script></html>\n'
+    local_html = (b'<html><link rel="stylesheet" href="./szl-space-hologram.css">'
+                  b'<script src="./szl-space-hologram.js" defer></script>'
+                  b'<script>const message="healthy";</script></html>\n')
     urls = {
         admission.SPACE_API: (json.dumps({
             "sha": SHA, "runtime": {"stage": "RUNNING", "sha": SHA}
@@ -31,6 +36,10 @@ def fixture(fleet_source="live"):
         admission.SPACE_HUB + "/resolve/" + SHA + "/static/index.html": (local_html, {}),
         admission.LIVE_URL + "/": (local_html, {}),
     }
+    for ext, (data, mime) in VIEWER.items():
+        name = "szl-space-hologram." + ext
+        urls[admission.SPACE_HUB + "/resolve/" + SHA + "/static/" + name] = (data, {})
+        urls[admission.LIVE_URL + "/" + name] = (data, {"content-type": mime + "; charset=utf-8"})
     for ep in admission.ENDPOINTS:
         data = {"source": "live"}
         if ep == "health":
@@ -124,6 +133,9 @@ class AdmissionTests(unittest.TestCase):
                 (root / "app.py").write_bytes(app)
             (root / "static" / "index.html").write_bytes(html)
 
+            for ext, (data, _) in VIEWER.items():
+                (root / "static" / ("szl-space-hologram." + ext)).write_bytes(data)
+
             def read(url):
                 if url == missing:
                     raise TimeoutError("offline")
@@ -137,6 +149,38 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(result["hold_checks"], [])
         self.assertEqual(result["checks"]["health_self_sha256_parity"]["result"], "PASS")
         self.assertIn("Historical mesh snapshots", result["limitations"][1])
+
+    def test_viewer_live_failures_override_healthy_html_and_api(self):
+        for ext, (body, mime) in VIEWER.items():
+            live = admission.LIVE_URL + "/szl-space-hologram." + ext
+            key = "viewer_" + ext + "_served"
+            self.assertEqual(self.run_fixture(missing=live)["hold_checks"], [key])
+            for data, kind in ((body, "text/html"), (b"<html>oops", mime), (b"", mime),
+                               (body + b" ", mime), (body, "")):
+                with self.subTest(ext=ext, data=data, kind=kind):
+                    def change(urls):
+                        urls[live] = (data, {"content-type": kind})
+                    self.assertEqual(self.run_fixture(alter=change)["hold_checks"], [key])
+
+    def test_correct_live_bytes_cannot_mask_stale_hub_assets(self):
+        for ext in VIEWER:
+            def change(urls):
+                path = "/static/szl-space-hologram." + ext
+                urls[admission.SPACE_HUB + "/resolve/" + SHA + path] = (b"old", {})
+            result = self.run_fixture(alter=change)
+            self.assertEqual(result["hold_checks"], ["viewer_" + ext + "_source_parity"])
+
+    def test_live_refs_cannot_be_missing_duplicated_or_redirected_by_base(self):
+        for html in (b"", b'<!-- <script src="/szl-space-hologram.js"></script> -->',
+                     b'<script src="/szl-space-hologram.js"></script>' * 2,
+                     b'<base href="https://example.org/"><script src="/szl-space-hologram.js"></script>'):
+            def change(urls):
+                urls[admission.LIVE_URL + "/"] = (html, {})
+            self.assertIn("viewer_js_linked", self.run_fixture(alter=change)["hold_checks"])
+
+    def test_live_redirect_rejected_before_following(self):
+        with self.assertRaisesRegex(ValueError, "redirected"):
+            admission._NoLiveRedirect().redirect_request(None, None, 302, "", {}, "https://example.org")
 
     def test_same_version_and_valid_envelope_do_not_substitute_for_checkout_digest(self):
         for fields in ({}, {"self_sha256": "0" * 64}, {"self_sha256": "a" * 63},
