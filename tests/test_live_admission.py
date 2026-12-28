@@ -47,7 +47,12 @@ def fixture(fleet_source="live"):
         if ep == "estate":
             data = {"github": {"source": "live"}}
         if ep == "fleet":
-            data = {"source": fleet_source}
+            data = {
+                "source": fleet_source, "ts": "2026-11-19T15:58:00Z",
+                "total_lanes": 2, "parked_count": 1,
+                "active": [{"lane": "demo-1", "replicas": 1, "instances": 1}],
+                "coverage": {"metric": "running_count", "state": "COMPLETE", "observed": 1, "requested": 1},
+            }
         urls[admission.LIVE_URL + "/api/" + ep] = api_response(data)
     return local_app, local_html, urls
 
@@ -149,6 +154,25 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(result["hold_checks"], [])
         self.assertEqual(result["checks"]["health_self_sha256_parity"]["result"], "PASS")
         self.assertIn("Historical mesh snapshots", result["limitations"][1])
+
+    def test_fresh_fleet_envelope_does_not_override_missing_or_inconsistent_counts(self):
+        key = admission.LIVE_URL + "/api/fleet"
+        for changes in [
+            {"ts": "2026-11-19T15:44:59Z"}, {"ts": "2026-11-19T16:02:01Z"}, {"ts": None},
+            {"total_lanes": 0}, {"parked_count": True}, {"coverage": {}},
+            {"coverage": {"metric": "running_count", "state": "COMPLETE", "observed": True, "requested": 1}},
+            {"active": [], "total_lanes": 1,
+             "coverage": {"metric": "running_count", "state": "NO_DEMAND", "observed": 0, "requested": 0}},
+            *[{"active": [{"lane": "demo-1", "replicas": 1, "instances": value}]}
+              for value in [True, 0, 2, "UNKNOWN", None, -1, "1"]],
+            {"active": [{"lane": "demo-1", "replicas": 1, "instances": 1}] * 2, "total_lanes": 3,
+             "coverage": {"metric": "running_count", "state": "COMPLETE", "observed": 2, "requested": 2}},
+        ]:
+            with self.subTest(changes=changes):
+                def alter(urls):
+                    data = json.loads(urls[key][0])["data"]
+                    urls[key] = api_response({**data, **changes})
+                self.assertEqual(self.run_fixture(alter=alter)["hold_checks"], ["fleet_live_provenance"])
 
     def test_viewer_live_failures_override_healthy_html_and_api(self):
         for ext, (body, mime) in VIEWER.items():

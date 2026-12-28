@@ -8,6 +8,8 @@ import hashlib
 import io
 import json
 import os
+import re
+import threading
 import time
 import urllib.request
 from typing import Any, Dict, List
@@ -15,7 +17,7 @@ from typing import Any, Dict, List
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.4.0"
 START_TS = time.time()
 HF_ORG = "SZLHOLDINGS"
 GH_ORG = "szl-holdings"
@@ -216,10 +218,11 @@ ESTATE_FALLBACK = {
 
 _CACHE: Dict[str, Any] = {}
 _CACHE_TTL = 300.0
+_FLEET_LOCK = threading.Lock()
 
 
 def _cache(key: str, fn) -> Any:
-    now = time.time()
+    now = time.monotonic()
     hit = _CACHE.get(key)
     if hit and now - hit[0] < _CACHE_TTL:
         return hit[1]
@@ -257,6 +260,57 @@ def _gh_stats() -> Dict[str, Any]:
         return {"source": "UNAVAILABLE", "error": repr(e)[:150], "public_repos_measured": ESTATE_FALLBACK["repos_measured"]}
 
 
+def _fleet_observation(body: Any, observed_at: str) -> Dict[str, Any]:
+    """Project a single group listing. A target is demand, never proof of service."""
+    groups = body
+    if isinstance(body, dict):
+        fields = [field for field in ("items", "containers") if field in body]
+        if len(fields) != 1 or any(body.get(k) for k in ("next", "next_page", "has_more", "next_page_token")):
+            raise ValueError("ambiguous or partial group listing")
+        groups = body[fields[0]]
+        if "total" in body and (type(body["total"]) is not int or body["total"] != len(groups)):
+            raise ValueError("group total mismatch")
+    if not isinstance(groups, list):
+        raise ValueError("missing group list")
+
+    names = set()
+    active = []
+    observed = 0
+    for group in groups:
+        if not isinstance(group, dict):
+            raise ValueError("missing group")
+        name, replicas = group.get("name"), group.get("replicas")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,61}[a-z0-9]", name) or name in names:
+            raise ValueError("invalid group name")
+        if type(replicas) is not int or not 0 <= replicas <= 2**31 - 1:
+            raise ValueError("invalid replica target")
+        names.add(name)
+        if replicas == 0:
+            continue
+        state = group.get("current_state")
+        counts = state.get("instance_status_counts") if isinstance(state, dict) else None
+        running = counts.get("running_count") if isinstance(counts, dict) else None
+        if type(running) is int and 0 <= running <= 2**31 - 1:
+            observed += 1
+        else:
+            running = "UNKNOWN"
+        active.append({"lane": name, "replicas": replicas, "instances": running})
+
+    requested = len(active)
+    coverage = "NO_DEMAND" if not requested else "COMPLETE" if observed == requested else "PARTIAL"
+    return {
+        "source": "live",
+        "ts": observed_at,
+        "total_lanes": len(groups),
+        "active": active,
+        "parked_count": len(groups) - requested,
+        "coverage": {"metric": "running_count", "observed": observed, "requested": requested, "state": coverage},
+        "watchers": FLEET_SNAPSHOT["watchers"],
+        "watchers_source": "SNAPSHOT",
+        "watchers_snapshot_ts": FLEET_SNAPSHOT["ts"],
+    }
+
+
 def _salad_fleet() -> Dict[str, Any]:
     key = os.environ.get("SALAD_API_KEY")
     if not key:
@@ -264,36 +318,15 @@ def _salad_fleet() -> Dict[str, Any]:
     base = os.environ.get("SALAD_BASE", "https://api.salad.com/api/public/organizations/alloyscape/projects/default/containers")
     try:
         req = urllib.request.Request(base, headers={"Salad-Api-Key": key})
-        with urllib.request.urlopen(req, timeout=20) as r:
-            body = json.loads(r.read().decode())
-        conts = body if isinstance(body, list) else (body.get("items") or body.get("containers") or [])
-        lanes = []
-        for c in conts:
-            if isinstance(c, dict):
-                lanes.append({"lane": c.get("name"), "replicas": c.get("replicas")})
-        active = [l for l in lanes if (l.get("replicas") or 0) > 0]
-        for l in active[:25]:
-            try:
-                r2 = urllib.request.urlopen(urllib.request.Request(base + "/" + l["lane"] + "/instances", headers={"Salad-Api-Key": key}), timeout=15)
-                insts = json.loads(r2.read().decode())
-                insts = insts.get("instances", insts) if isinstance(insts, dict) else insts
-                l["instances"] = len(insts) if isinstance(insts, list) else len(str(insts))
-            except Exception:
-                l["instances"] = "UNKNOWN"
-        # Container observations came from Salad; watcher PIDs did not.
-        # Never present the dated local watcher snapshot as live provider data.
-        return {
-            "source": "live",
-            "ts": _now(),
-            "total_lanes": len(lanes),
-            "active": active,
-            "parked_count": len(lanes) - len(active),
-            "watchers": FLEET_SNAPSHOT["watchers"],
-            "watchers_source": "SNAPSHOT",
-            "watchers_snapshot_ts": FLEET_SNAPSHOT["ts"],
-        }
-    except Exception as e:
-        return {"source": "DEGRADED (probe failed)", "error": repr(e)[:200], "snapshot_ts": FLEET_SNAPSHOT["ts"], "lanes": FLEET_SNAPSHOT["lanes"]}
+        observed_at = _now()
+        with urllib.request.urlopen(req, timeout=6) as r:
+            raw = r.read(8_000_001)
+            if len(raw) > 8_000_000:
+                raise ValueError("oversize group list")
+        return _fleet_observation(json.loads(raw), observed_at)
+    except Exception:
+        # Provider errors and group configuration can contain private data.
+        return {"source": "DEGRADED (probe failed)", "snapshot_ts": FLEET_SNAPSHOT["ts"], "lanes": FLEET_SNAPSHOT["lanes"]}
 
 
 app = FastAPI(title="SZL Frontier Console", version=APP_VERSION)
@@ -352,7 +385,10 @@ def hf():
 
 @app.get("/api/fleet")
 def fleet():
-    return receipted(_cache("salad", _salad_fleet))
+    # Concurrent dashboard refreshes share one observation per application process.
+    with _FLEET_LOCK:
+        observation = _cache("salad", _salad_fleet)
+    return receipted(observation)
 
 
 @app.get("/api/mesh")
