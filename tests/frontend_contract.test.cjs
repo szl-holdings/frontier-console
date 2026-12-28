@@ -121,7 +121,7 @@ test("Models page markup is valid JavaScript after pre-existing parser repair", 
 // Exercise the *real browser pull() call path*, not just parseReceiptResponse().
 // It must actually invoke the parser and the visible audit-notice pathway.
 const JS_UNDER_TEST = match[1].slice(0, end);
-function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpoint = null, overrides = {}, source = JS_UNDER_TEST } = {}) {
+function syntheticPull({ publicReview, mutateAllBytes = false, fleetSource = "live", failEndpoint = null, overrides = {}, source = JS_UNDER_TEST } = {}) {
   const elements = new Map();
   function getElementById(id) {
     if (!elements.has(id)) elements.set(id, { innerHTML: "", textContent: "", style: {} });
