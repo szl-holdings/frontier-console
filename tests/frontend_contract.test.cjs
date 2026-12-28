@@ -133,6 +133,7 @@ function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpo
     hf: { source: "live", models: [], datasets: [], spaces: [] },
     fleet: { source: fleetSource, lanes: [], watchers: { mesh_watch: "ALIVE (HISTORICAL FIXTURE)" }, watchers_source: "SNAPSHOT", watchers_snapshot_ts: "2026-11-19T09:40Z", total_lanes: 0 },
     mesh: {
+      public_review: publicReview,
       scholar_v1: {
         final_loss: 0.5, corpus_sha256: "a".repeat(64), model: "fixture",
         evidence: "#", status: "REPORTED", base: "fixture", steps: 1,
@@ -283,7 +284,7 @@ test("Models view distinguishes reviewed lines, disagreement and missing evidenc
   };
   async function models(review) {
     const result = await syntheticPull({
-      overrides: { mesh: { data: { public_review: review } } },
+      publicReview: review,
     }).run({ tab: "MODELS" });
     return result.view.innerHTML;
   }
