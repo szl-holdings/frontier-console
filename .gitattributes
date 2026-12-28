@@ -1,2 +1,3 @@
 /app.py text eol=lf
 /static/index.html text eol=lf
+/static/public-review.json text eol=lf

@@ -355,9 +355,55 @@ def fleet():
     return receipted(_cache("salad", _salad_fleet))
 
 
+# Immutable public snapshot. Request handlers never contact inference services.
+REVIEW_SHA256 = "d43a8172d41a9430ceeca228e516b3fec2d36d32ea825eb356f44eacf7929416"
+REVIEW_PATH = os.path.join(os.path.dirname(__file__), "static", "public-review.json")
+REVIEW_MODELS = ("kimi-k3.1-pro:cloud", "nemotron-3.5-super:cloud")
+
+
+def public_review():
+    missing = {"state": "UNAVAILABLE", "claims": []}
+    try:
+        with io.open(REVIEW_PATH, "rb") as handle:
+            raw = handle.read(16385)
+        if len(raw) > 16384 or hashlib.sha256(raw).hexdigest() != REVIEW_SHA256:
+            return missing
+        report = json.loads(raw)
+        if report["schema"] != 1:
+            return missing
+        reviewers = report["reviewers"]
+        if tuple(r["model"] for r in reviewers) != REVIEW_MODELS:
+            return missing
+        sources = report["sources"]
+        repos = tuple(s["repo"] for s in sources)
+        if repos != ("szl-forge", "a11oy", "lyte-lattice"):
+            return missing
+        for row in reviewers:
+            if row["returned"] not in (row["model"], row["model"].removesuffix(":cloud")):
+                return missing
+            if set(row["votes"]) != set(repos) or any(
+                v not in ("SUPPORTED", "UNPROVEN") for v in row["votes"].values()
+            ):
+                return missing
+        claims = []
+        for source in sources:
+            key = source["repo"]
+            claims.append({
+                **{k: source[k] for k in ("repo", "claim", "commit", "start", "end")},
+                "kimi": reviewers[0]["votes"][key],
+                "nemotron": reviewers[1]["votes"][key],
+            })
+        return {
+            "state": "SNAPSHOT", "reviewed_utc": report["reviewed_utc"],
+            "input_sha256": report["input_sha256"], "claims": claims,
+        }
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return missing
+
+
 @app.get("/api/mesh")
 def mesh():
-    return receipted({"scholar_v1": SCHOLAR_V1, "structure_v1": STRUCTURE_V1, "structure_eval": STRUCTURE_EVAL, "supply_chain": SUPPLY_CHAIN, "outreach": OUTREACH, "proof": PROOF, "events": EVENTS})
+    return receipted({"public_review": public_review(), "scholar_v1": SCHOLAR_V1, "structure_v1": STRUCTURE_V1, "structure_eval": STRUCTURE_EVAL, "supply_chain": SUPPLY_CHAIN, "outreach": OUTREACH, "proof": PROOF, "events": EVENTS})
 
 
 @app.get("/api/governance")

@@ -36,8 +36,35 @@ Whether the repository is non-clinical is UNKNOWN. Personal and confidential dat
 | /api/estate | org stats (live), doctrine, links |
 | /api/hf | live HF org inventory: models / datasets / spaces + runtime stages |
 | /api/fleet | Salad fleet lanes (live if key set; else labeled snapshot) |
-| /api/mesh | khipu receipts: scholar-v1 completion, outreach sends, proof results, mesh events |
+| /api/mesh | khipu receipts, mesh events, and the public source review shown under Models |
 | /api/governance | doctrine, trust ceiling, open/held gates, standards positions |
+
+## Reviewing public source claims
+
+The Models view reads `data.public_review` from the existing `/api/mesh`
+envelope. Each dated snapshot compares two independent judgments on the same
+three excerpts. Follow the line links to see exactly what each model read.
+An unproven claim may have evidence elsewhere. Agreement does not authorize
+deployment, imply service availability or verify an entire codebase.
+
+For a deliberate refresh on the private review host, verify the pinned public
+file revisions and cached Ollama Cloud catalog entries first. The explicit
+command below sends only the three public claims, selected excerpts and a fixed
+instruction to Kimi and Nemotron through Ollama. Cloud usage may incur costs.
+The public web server never initiates these requests.
+
+```sh
+python3 tools/review_public_sources.py --review-public-excerpts > candidate.json
+sha256sum candidate.json
+```
+
+A nonzero exit means the candidate is incomplete. Keep it out of the served
+snapshot. Review successful output and its source links before replacing
+`static/public-review.json` and the matching `REVIEW_SHA256` in one change.
+The catalog digests identify Ollama manifests, not the cloud provider's model
+weights. The input digest covers the normalized request messages. The response
+timestamp is separate from the review timestamp. A mismatched snapshot renders
+as unavailable. A deployment needs its own publication and readback checks.
 
 ## Run locally
 
