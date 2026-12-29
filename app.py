@@ -12,6 +12,7 @@ import re
 import threading
 import time
 import urllib.request
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from fastapi import FastAPI
@@ -391,9 +392,90 @@ def fleet():
     return receipted(observation)
 
 
+# Immutable public snapshot. Request handlers never contact inference services.
+REVIEW_SHA256 = "d43a8172d41a9430ceeca228e516b3fec2d36d32ea825eb356f44eacf7929416"
+REVIEW_PATH = os.path.join(os.path.dirname(__file__), "static", "public-review.json")
+REVIEW_MODELS = ("kimi-k3.1-pro:cloud", "nemotron-3.5-super:cloud")
+
+
+def _review_digest(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def valid_review_header(report: Any, now: float) -> bool:
+    """Validate metadata independently of the transport checksum."""
+    if not isinstance(report, dict) or type(report.get("schema")) is not int or report["schema"] != 1:
+        return False
+    if not _review_digest(report.get("input_sha256")):
+        return False
+    reviewed = report.get("reviewed_utc")
+    if not isinstance(reviewed, str) or not reviewed.isascii() or len(reviewed) != 20:
+        return False
+    try:
+        dt = datetime.strptime(reviewed, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    if dt.isoformat().replace("+00:00", "Z") != reviewed or dt.timestamp() > now + 120:
+        return False
+    reviewers = report.get("reviewers")
+    if not isinstance(reviewers, list) or len(reviewers) != 2:
+        return False
+    models = set()
+    for reviewer in reviewers:
+        if not isinstance(reviewer, dict):
+            return False
+        model = reviewer.get("model")
+        if not isinstance(model, str) or not model.strip() or model in models:
+            return False
+        models.add(model)
+        if not _review_digest(reviewer.get("catalog_sha256")):
+            return False
+    return True
+
+
+def public_review():
+    missing = {"state": "UNAVAILABLE", "claims": []}
+    try:
+        with io.open(REVIEW_PATH, "rb") as handle:
+            raw = handle.read(16385)
+        if len(raw) > 16384 or hashlib.sha256(raw).hexdigest() != REVIEW_SHA256:
+            return missing
+        report = json.loads(raw)
+        if not valid_review_header(report, time.time()):
+            return missing
+        reviewers = report["reviewers"]
+        if tuple(r["model"] for r in reviewers) != REVIEW_MODELS:
+            return missing
+        sources = report["sources"]
+        repos = tuple(s["repo"] for s in sources)
+        if repos != ("szl-forge", "a11oy", "lyte-lattice"):
+            return missing
+        for row in reviewers:
+            if row["returned"] not in (row["model"], row["model"].removesuffix(":cloud")):
+                return missing
+            if set(row["votes"]) != set(repos) or any(
+                v not in ("SUPPORTED", "UNPROVEN") for v in row["votes"].values()
+            ):
+                return missing
+        claims = []
+        for source in sources:
+            key = source["repo"]
+            claims.append({
+                **{k: source[k] for k in ("repo", "claim", "commit", "start", "end")},
+                "kimi": reviewers[0]["votes"][key],
+                "nemotron": reviewers[1]["votes"][key],
+            })
+        return {
+            "state": "SNAPSHOT", "reviewed_utc": report["reviewed_utc"],
+            "input_sha256": report["input_sha256"], "claims": claims,
+        }
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return missing
+
+
 @app.get("/api/mesh")
 def mesh():
-    return receipted({"scholar_v1": SCHOLAR_V1, "structure_v1": STRUCTURE_V1, "structure_eval": STRUCTURE_EVAL, "supply_chain": SUPPLY_CHAIN, "outreach": OUTREACH, "proof": PROOF, "events": EVENTS})
+    return receipted({"public_review": public_review(), "scholar_v1": SCHOLAR_V1, "structure_v1": STRUCTURE_V1, "structure_eval": STRUCTURE_EVAL, "supply_chain": SUPPLY_CHAIN, "outreach": OUTREACH, "proof": PROOF, "events": EVENTS})
 
 
 @app.get("/api/governance")

@@ -317,6 +317,58 @@ function watcherPanel(fl){
   const body=entries.length?'<ul>'+entries.map(([k,v])=>'<li>'+esc(k)+' · '+esc(v)+'</li>').join("")+'</ul>':"";
   return panel("<b>WATCHERS</b> / "+esc(proof),body+'<p class="muted">Current watcher status is unknown.</p>');
 }
+function reviewVerdict(kimi, nemotron) {
+  if (typeof kimi !== "string" || typeof nemotron !== "string") return null
+  const valid = ["SUPPORTED", "UNPROVEN"]
+  if (!valid.includes(kimi) || !valid.includes(nemotron)) return null
+  if (kimi === "SUPPORTED" && nemotron === "SUPPORTED") return {
+    label: "SUPPORTED", tone: "t",
+    description: "Both reviewers found support for this claim in the cited lines."
+  }
+  if (kimi === "UNPROVEN" && nemotron === "UNPROVEN") return {
+    label: "UNPROVEN", tone: "a",
+    description: "Both reviewers found insufficient evidence in the cited lines."
+  }
+  return {
+    label: "DISAGREEMENT", tone: "a",
+    description: "The reviewers disagree. Check the linked source before using this claim."
+  }
+}
+function publicReview(meshResponse){
+  const review=meshResponse.data.public_review;
+  const title="<b>PUBLIC EVIDENCE</b> / independent model review";
+  const unavailable=()=>panel(title,tag("UNAVAILABLE","a")+
+    '<p class="muted">A complete, pinned review is required to display claims.</p>',rcp(meshResponse));
+  if(!review || review.state!=="SNAPSHOT" || !Array.isArray(review.claims) ||
+      review.claims.length!==3 || !/^[0-9a-f]{64}$/.test(review.input_sha256) ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(review.reviewed_utc))return unavailable();
+  const cards=[];
+  const names=new Map([["szl-forge","SZL Forge"],["a11oy","A11oy"],["lyte-lattice","Lyte"]]);
+  const badge=vote=>tag(vote==="SUPPORTED"?"Supports":"Unproven",vote==="SUPPORTED"?"t":"a");
+  for(const row of review.claims){
+    if(!row || !names.has(row.repo) || typeof row.claim!=="string" ||
+       !/^[0-9a-f]{40}$/.test(row.commit) ||
+       ![row.start,row.end].every(Number.isSafeInteger) || row.start<1 || row.end<row.start)return unavailable();
+    const path=row.repo==="szl-forge"?"training/train_wave.py":"README.md";
+    const url="https://github.com/szl-holdings/"+row.repo+"/blob/"+row.commit+"/"+path+
+      "#L"+row.start+"-L"+row.end;
+    const verdict=reviewVerdict(row.kimi,row.nemotron);
+    if(!verdict)return unavailable();
+    cards.push('<article class="tile"><h3>'+names.get(row.repo)+'</h3>'+
+      '<p style="margin:8px 0">'+tag(verdict.label,verdict.tone)+'</p>'+
+      '<p class="muted">Claim under review</p><p>'+esc(row.claim)+'</p>'+
+      '<div class="ev">Kimi K3.1 Pro '+badge(row.kimi)+'</div>'+
+      '<div class="ev">Nemotron 3.5 Super '+badge(row.nemotron)+'</div>'+
+      '<p class="muted" style="margin:8px 0">'+esc(verdict.description)+'</p>'+
+      '<a href="'+url+'">Source '+esc(row.commit.slice(0,8))+' · lines '+row.start+'–'+row.end+'</a></article>');
+    names.delete(row.repo);
+  }
+  return panel(title,'<p style="margin-bottom:12px">'+tag("SNAPSHOT","d")+' '+esc(review.reviewed_utc)+
+    ' · Two Ollama Cloud models assessed the same excerpts. These judgments apply only to the cited lines.</p>'+
+    '<div class="grid cols3">'+cards.join("")+'</div>'+
+    '<p class="muted" style="margin-top:10px">Review input SHA-256 · '+review.input_sha256+
+    '<br>Current service availability and production approval remain separate checks.</p>',rcp(meshResponse));
+}
 function render(){
   const v=document.getElementById("view");
   try{
@@ -363,6 +415,7 @@ function renderView(v){
   if(S.tab==="MODELS"){
     const ms=hf.models||[];const top=ms.slice().sort((a,b)=>(b.downloads||0)-(a.downloads||0)).slice(0,25);
     v.innerHTML='<div class="grid">'+
+      publicReview(d.mesh)+
       panel("<b>HUGGING FACE</b> / "+esc(hf.source)+" inventory ("+ms.length+" models, "+(hf.datasets||[]).length+" datasets, "+(hf.spaces||[]).length+" spaces)", '<table><tr><th>model</th><th>downloads</th><th>gated</th><th>vis</th></tr>'+top.map(m=>'<tr><td><a href="https://huggingface.co/'+esc(m.id)+'">'+esc(m.id)+'</a></td><td class="t">'+(m.downloads||0)+'</td><td>'+esc(m.gated)+'</td><td>'+(m.private?tag("PRIVATE","d"):tag("PUBLIC","g"))+'</td></tr>').join("")+'</table><div class="muted" style="margin-top:8px">spaces: '+ (hf.spaces||[]).slice(0,12).map(s=>'<a href="https://huggingface.co/spaces/'+esc(s.id)+'">'+esc(s.id.split("/")[1])+'</a>').join(" / ")+'</div>',rcp(d.hf))+
       '</div>';
   }

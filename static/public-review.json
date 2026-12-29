@@ -1,0 +1,56 @@
+{
+  "input_sha256": "7e289ab263b298038566d3893a1a61095881f1bdca9ba3284f253a81be5c524d",
+  "reviewed_utc": "2026-12-28T19:21:33Z",
+  "reviewers": [
+    {
+      "catalog_sha256": "f9d7b437bb5a35bfa7eb046527b99b662a6bf826d5be107d144d0564610d7e3e",
+      "model": "kimi-k3.1-pro:cloud",
+      "returned": "kimi-k3.1-pro",
+      "votes": {
+        "a11oy": "UNPROVEN",
+        "lyte-lattice": "SUPPORTED",
+        "szl-forge": "SUPPORTED"
+      }
+    },
+    {
+      "catalog_sha256": "fa8199a1ecf9c22adb289822c52f8f8b7c3820a1ad23b581c53278997dd801be",
+      "model": "nemotron-3.5-super:cloud",
+      "returned": "nemotron-3.5-super",
+      "votes": {
+        "a11oy": "UNPROVEN",
+        "lyte-lattice": "SUPPORTED",
+        "szl-forge": "SUPPORTED"
+      }
+    }
+  ],
+  "schema": 1,
+  "sources": [
+    {
+      "claim": "This SZL Forge trainer requires CUDA and one GPU.",
+      "commit": "06b4207331eb86ac402b10ef296ddbd36a8b6369",
+      "end": 373,
+      "path": "training/train_wave.py",
+      "repo": "szl-forge",
+      "sha256": "1ed01df4e0b29bf46995667d0540c6e040ff1856a6f176ad94fb2222f7240d9e",
+      "start": 372
+    },
+    {
+      "claim": "A11oy currently uses TensorRT and Triton Inference Server in production.",
+      "commit": "c3407b1080d5fdf5b719f662d95043a6d8df6a62",
+      "end": 89,
+      "path": "README.md",
+      "repo": "a11oy",
+      "sha256": "f8585e0b6cc71827636727dce26985f01a566d189fc54522ad9a99fac657a49b",
+      "start": 86
+    },
+    {
+      "claim": "Lyte is a presentation package for a single canonical runtime.",
+      "commit": "2af10d913b8f6f34d509f604fcc7ff098be14a84",
+      "end": 70,
+      "path": "README.md",
+      "repo": "lyte-lattice",
+      "sha256": "9276d2a15d1989a75d6c258a53294201fdb6ca96c1b45af339013bddd19938d7",
+      "start": 68
+    }
+  ]
+}

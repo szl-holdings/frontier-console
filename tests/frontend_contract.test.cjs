@@ -134,7 +134,7 @@ function liveFleet(active = []) {
   };
 }
 
-function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpoint = null, overrides = {}, source = JS_UNDER_TEST } = {}) {
+function syntheticPull({ publicReview, mutateAllBytes = false, fleetSource = "live", failEndpoint = null, overrides = {}, source = JS_UNDER_TEST } = {}) {
   const elements = new Map();
   function getElementById(id) {
     if (!elements.has(id)) elements.set(id, { innerHTML: "", textContent: "", style: {} });
@@ -146,6 +146,7 @@ function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpo
     hf: { source: "live", models: [], datasets: [], spaces: [] },
     fleet: fleetSource === "live" ? liveFleet() : { source: fleetSource, lanes: [] },
     mesh: {
+      public_review: publicReview,
       scholar_v1: {
         final_loss: 0.5, corpus_sha256: "a".repeat(64), model: "fixture",
         evidence: "#", status: "REPORTED", base: "fixture", steps: 1,
@@ -448,4 +449,52 @@ test("changing console views preserves the active button and exposes its selecte
     assert.deepEqual(nav.children.filter(item => item.getAttribute("aria-pressed") === "true"), [button]);
     assert.match(view.innerHTML, /FEEDS UNAVAILABLE/);
   }
+});
+
+test("verdict requires two exact votes and explains any disagreement", () => {
+  const verdict = vm.runInContext("reviewVerdict", context);
+  assert.equal(verdict("SUPPORTED", "SUPPORTED").label, "SUPPORTED");
+  assert.match(verdict("UNPROVEN", "UNPROVEN").description, /insufficient evidence/);
+  for (const pair of [["UNPROVEN", "SUPPORTED"], ["SUPPORTED", "UNPROVEN"]]) {
+    assert.equal(verdict(...pair).label, "DISAGREEMENT");
+    assert.match(verdict(...pair).description, /linked source/);
+  }
+  for (const invalid of [null, undefined, ["SUPPORTED"], "supported", "GO"]) {
+    assert.equal(verdict("SUPPORTED", invalid), null);
+    assert.equal(verdict(invalid, "SUPPORTED"), null);
+  }
+});
+
+test("Models view distinguishes reviewed lines, disagreement and missing evidence", async () => {
+  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "../static/public-review.json"), "utf8"));
+  const snapshot = {
+    state: "SNAPSHOT", reviewed_utc: raw.reviewed_utc, input_sha256: raw.input_sha256,
+    claims: raw.sources.map(s => ({
+      ...s, kimi: raw.reviewers[0].votes[s.repo], nemotron: raw.reviewers[1].votes[s.repo],
+    })),
+  };
+  async function models(review) {
+    const result = await syntheticPull({
+      publicReview: review,
+    }).run({ tab: "MODELS" });
+    return result.view.innerHTML;
+  }
+  const normal = await models(snapshot);
+  assert.match(normal, /Kimi K3.1 Pro/);
+  assert.match(normal, /Nemotron 3.5 Super/);
+  assert.ok(normal.includes(snapshot.reviewed_utc));
+  for (const row of snapshot.claims) {
+    assert.ok(normal.includes("/blob/" + row.commit + "/" + row.path + "#L" + row.start + "-L" + row.end));
+  }
+  const first = snapshot.claims[0];
+  first.nemotron = first.kimi === "SUPPORTED" ? "UNPROVEN" : "SUPPORTED";
+  first.claim = "<img src=x>";
+  const dispute = await models(snapshot);
+  assert.match(dispute, /DISAGREEMENT/);
+  assert.ok(dispute.includes("&lt;img src=x&gt;"));
+  assert.ok(!dispute.includes("<img src=x>"));
+  first.commit = "invalid";
+  assert.match(await models(snapshot), /UNAVAILABLE/);
+  assert.match(await models(undefined), /UNAVAILABLE/);
+  assert.ok(!(await models({ state: "UNAVAILABLE" })).includes("Kimi K3.1 Pro"));
 });
