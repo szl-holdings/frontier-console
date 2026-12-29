@@ -52,6 +52,18 @@ tr:hover td{background:rgba(91,155,213,.05)}
 .big{font-size:26px;color:var(--lime);text-shadow:0 0 16px rgba(118,185,0,.3)}
 .sha{color:var(--amber);word-break:break-all}
 .muted{color:var(--dim)} .faint{color:var(--faint)}
+.fleet{display:grid;gap:12px;margin-bottom:14px}
+.fleet .k,.fleet th{color:var(--dim)}
+.fleet .v,.fleet td{font-variant-numeric:tabular-nums}
+.fleet-head,.fleet-times{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;align-items:center}
+.fleet-times{font-size:11px;color:var(--dim)}
+.fleet-times time{color:var(--ink)}
+.fleet table{table-layout:fixed}
+.fleet th[scope="row"]{text-transform:none;font-size:12px;letter-spacing:normal;color:var(--ink)}
+.fleet .counts th:first-child{width:44%}
+.fleet .counts :is(td,th):not(:first-child){text-align:right}
+.fleet .unknown{color:var(--amber)}
+.fleet caption{text-align:left;color:var(--dim);margin:0 0 8px}
 footer{padding:14px 18px;border-top:1px solid var(--line);color:var(--faint);font-size:11px;letter-spacing:.04em;display:flex;gap:14px;flex-wrap:wrap}
 #stale{display:none;background:#2a1f0a;border:1px solid rgba(255,180,84,.5);color:var(--amber);padding:8px 18px;font-size:12px;letter-spacing:.05em}
 .panel a,footer a{display:inline-block;max-width:100%;min-height:24px;overflow-wrap:anywhere}
@@ -80,7 +92,7 @@ ul{list-style:none} ul li{padding:3px 0} ul li::before{content:':: ';color:var(-
   </div>
   <div id="clock">--:--:--Z</div>
 </header>
-<div id="stale">SOURCE / INTEGRITY WARNING. Retry every 30 seconds.</div>
+<div id="stale" role="status">SOURCE / INTEGRITY WARNING. Retry every 30 seconds.</div>
 <nav id="tabs" aria-label="Console views"></nav>
 <main id="view"></main>
 <footer>
@@ -128,6 +140,10 @@ function auditNotices(res){
   if(missing.length)notices.push("UNAVAILABLE / UNVERIFIED API: "+missing.join(", "));
   const fleetSource=res.fleet&&res.fleet.data&&res.fleet.data.source;
   if(res.fleet&&fleetSource!=="live")notices.push("FLEET NOT LIVE: "+String(fleetSource||"UNKNOWN"));
+  if(fleetSource==="live"){
+    const fleet=fleetEvidence(res.fleet.data);
+    if(fleet.warning)notices.push("FLEET: "+fleet.warning);
+  }
   const hfSource=res.hf&&res.hf.data&&res.hf.data.source;
   if(res.hf&&hfSource!=="live")notices.push("HF INVENTORY NOT LIVE: "+String(hfSource||"UNKNOWN"));
   const githubSource=res.estate&&res.estate.data&&res.estate.data.github&&res.estate.data.github.source;
@@ -140,20 +156,67 @@ function rcp(d){
     ? "response SHA-256 checked "+d._rc.slice(0,31)+"..."
     : "UNVERIFIED — no matched response hash";
 }
-async function pull(){
-  const eps=["health","estate","hf","fleet","mesh","governance"];
-  const res={};
-  await Promise.all(eps.map(async e=>{
-    try{res[e]=await parseReceiptResponse(await fetch("/api/"+e,{cache:"no-store"}));}
-    catch(err){res[e]=null;}
-  }));
+// Bound the whole operation, including stalled bodies and receipt verification.
+async function readFeed(endpoint, timeoutMs=8000){
+  const controller=new AbortController();
+  let timer;
+  const deadline=new Promise((_,reject)=>{
+    timer=setTimeout(()=>{
+      reject(new Error("Feed timeout"));
+      controller.abort();
+    },timeoutMs);
+  });
+  try{
+    const request=fetch("/api/"+endpoint,{cache:"no-store",signal:controller.signal})
+      .then(response=>parseReceiptResponse(response));
+    return await Promise.race([request,deadline]);
+  }finally{
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+const feeds=["health","estate","hf","fleet","mesh","governance"];
+let generation=0;
+function displayFeeds(res){
   S.data=res;
-  S.live=eps.every(e=>Boolean(res[e]));
+  S.live=feeds.every(e=>Boolean(res[e]));
   const notices=auditNotices(res);
   const warning=document.getElementById("stale");
   warning.style.display=notices.length?"block":"none";
   warning.textContent=notices.join(" | ");
   render();
+}
+function expireFeeds(){
+  const now=Date.now();
+  const res={...S.data};
+  let changed=false;
+  for(const key of feeds){
+    if(res[key]&&!receiptTimestampFresh(res[key].ts,now)){
+      res[key]=null;
+      changed=true;
+    }
+  }
+  const fl=res.fleet?.data;
+  if(fl?.source==="live"&&!receiptTimestampFresh(fl.ts,now)&&!S.providerExpired){
+    S.providerExpired=true;
+    changed=true;
+  }
+  if(changed)displayFeeds(res);
+}
+async function pull(){
+  const current=++generation;
+  const res={};
+  await Promise.all(feeds.map(async e=>{
+    try{res[e]=await readFeed(e);}
+    catch(err){res[e]=null;}
+  }));
+  if(current!==generation)return;
+  S.providerExpired=false;
+  for(const e of feeds){
+    if(res[e]&&!receiptTimestampFresh(res[e].ts,Date.now()))res[e]=null;
+  }
+  document.getElementById("updated").textContent="last refresh "+new Date().toISOString().slice(0,19)+"Z";
+  displayFeeds(res);
 }
 function tabBtns(){
   const nav=document.getElementById("tabs");
@@ -179,6 +242,81 @@ function panel(title,inner,rc){return '<section class="panel"><h2>'+title+'</h2>
 function tile(k,v,cls){return '<div class="tile"><div class="k">'+k+'</div><div class="v '+(cls||"")+'">'+v+'</div></div>'}
 function tag(s,cls){return '<span class="tag '+cls+'">'+s+'</span>'}
 function esc(s){return String(s==null?"?":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+const count=n=>Number.isSafeInteger(n)&&n>=0;
+const providerCount=n=>count(n)&&n<=2147483647;
+function fleetEvidence(fl){
+  if(fl.source!=="live"){
+    return fl.snapshot_ts
+      ? {label:"SNAPSHOT",note:"Historical examples only. Current demand and running counts are unknown."}
+      : {label:"UNAVAILABLE",note:"No current fleet observation is available."};
+  }
+  // A freshly checked HTTP body can wrap an older provider observation.
+  if(!receiptTimestampFresh(fl.ts,Date.now())){
+    return {label:"STALE / INVALID",warning:"Provider timestamp expired or invalid. Current counts withheld."};
+  }
+  const invalid={label:"UNVERIFIED",warning:"Inconsistent fleet evidence. Current counts withheld."};
+  const rows=fl.active, c=fl.coverage;
+  if(!Array.isArray(rows)||c?.metric!=="running_count"||!count(fl.parked_count)||!count(fl.total_lanes)||
+     fl.total_lanes!==fl.parked_count+rows.length)return invalid;
+  const names=new Set();
+  let observed=0,desired=0,instances=0,drift=0;
+  for(const row of rows){
+    if(!row||typeof row.lane!=="string"||!/^[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(row.lane)||names.has(row.lane)||
+       !providerCount(row.replicas)||!row.replicas)return invalid;
+    names.add(row.lane);
+    desired+=row.replicas;
+    if(row.instances==="UNKNOWN")continue;
+    if(!providerCount(row.instances))return invalid;
+    observed++;
+    instances+=row.instances;
+    if(row.instances!==row.replicas)drift++;
+  }
+  const state=!rows.length?"NO_DEMAND":observed===rows.length?"COMPLETE":"PARTIAL";
+  if(c.state!==state||c.requested!==rows.length||c.observed!==observed||
+     !count(desired)||!count(instances))return invalid;
+  const result={rows,observed,desired,instances};
+  if(!rows.length)return {...result,label:"NO DEMAND",note:"No reported group requests replicas. Running counts excluded."};
+  if(observed<rows.length)return {...result,label:"PARTIAL",warning:"Running counts missing for "+(rows.length-observed)+" of "+rows.length+" groups with demand."};
+  if(drift)return {...result,label:"COUNT MISMATCH",warning:"Desired and running counts differ on "+drift+" of "+rows.length+" groups with demand."};
+  return {...result,label:"COUNTS MATCH",note:"Running counts match demand for the reported groups. Readiness remains unverified."};
+}
+function fleetPanel(receipt,detail=false){
+  const fl=receipt?.data||{};
+  const f=fleetEvidence(fl);
+  const time=ts=>typeof ts==="string"?'<time>'+esc(ts)+'</time>':"Unknown";
+  let body='<div class="fleet"><div class="fleet-head">'+tag(f.label,f.label==="COUNTS MATCH"?"t":f.label==="NO DEMAND"?"d":"a")+
+    '<span class="muted">'+esc(f.warning||f.note)+'</span></div>';
+  if(f.rows){
+    const full=f.observed===f.rows.length;
+    const seen=f.observed?f.instances:"—";
+    body+='<div class="tiles">'+tile("Reported groups",fl.total_lanes)+tile("Zero target",fl.parked_count)+
+      tile("Desired replicas",f.desired)+tile(full?"Running instances":"Known running",seen)+
+      tile("Coverage",f.rows.length?f.observed+" / "+f.rows.length:"—")+'</div>'+
+      '<p class="muted">Running counts and coverage include only groups requesting replicas.</p>';
+    if(detail&&f.rows.length){
+      body+='<table class="counts"><caption>Groups with demand · service readiness is unverified.</caption>'+
+        '<thead><tr><th scope="col">Group</th><th scope="col">Desired replicas</th><th scope="col">Running instances</th></tr></thead><tbody>'+
+        f.rows.map(row=>'<tr><th scope="row">'+esc(row.lane)+'</th><td>'+row.replicas+'</td><td class="'+
+          (row.instances===row.replicas?"":"unknown")+'">'+esc(row.instances)+'</td></tr>').join("")+'</tbody></table>';
+    }
+  }else if(f.label==="SNAPSHOT"){
+    if(count(fl.total_lanes_measured))body+='<p>Historical lanes measured · '+fl.total_lanes_measured+'</p>';
+    if(detail&&Array.isArray(fl.lanes)){
+      body+='<table><caption>Selected historical records</caption><thead><tr><th scope="col">Lane</th><th scope="col">Recorded state</th></tr></thead><tbody>'+
+        fl.lanes.map(row=>'<tr><th scope="row">'+esc(row?.lane)+'</th><td>'+esc(row?.status)+'</td></tr>').join("")+'</tbody></table>';
+    }
+  }
+  body+='<div class="fleet-times"><span>Provider observation · '+time(fl.source==="live"?fl.ts:fl.snapshot_ts)+
+    '</span><span>API response · '+time(receipt?.ts)+'</span></div></div>';
+  return panel("<b>FLEET LANES</b> / "+esc(f.rows?"live":f.label),body,rcp(receipt));
+}
+function watcherPanel(fl){
+  const historical=fl.watchers_source==="SNAPSHOT"&&typeof fl.watchers_snapshot_ts==="string"&&fl.watchers_snapshot_ts;
+  const proof=historical?"SNAPSHOT @ "+fl.watchers_snapshot_ts:"UNVERIFIED";
+  const entries=historical?Object.entries(fl.watchers||{}):[];
+  const body=entries.length?'<ul>'+entries.map(([k,v])=>'<li>'+esc(k)+' · '+esc(v)+'</li>').join("")+'</ul>':"";
+  return panel("<b>WATCHERS</b> / "+esc(proof),body+'<p class="muted">Current watcher status is unknown.</p>');
+}
 function reviewVerdict(kimi, nemotron) {
   if (typeof kimi !== "string" || typeof nemotron !== "string") return null
   const valid = ["SUPPORTED", "UNPROVEN"]
@@ -233,36 +371,40 @@ function publicReview(meshResponse){
 }
 function render(){
   const v=document.getElementById("view");
+  try{
+    renderView(v);
+  }catch{
+    // A valid envelope can still contain a broken nested record. Never keep
+    // a previously successful render visible as evidence for this response.
+    S.live=false;
+    v.innerHTML='<section class="panel" role="alert"><h2>VIEW UNAVAILABLE</h2>'+
+      '<p class="muted">The data for this view is incomplete or invalid. Values are withheld until the next successful refresh.</p></section>';
+  }
+}
+function renderView(v){
   const d=S.data;
   // Proof-critical sections must not render fabricated data if an API fails.
-  if(!d.mesh||!d.governance){
+  if((!d.mesh||!d.governance)&&!(S.tab==="FLEET"&&d.fleet)){
     v.innerHTML='<section class="panel"><h2>PROOF-CRITICAL FEEDS UNAVAILABLE</h2>'+
       '<p class="muted">The mesh or governance API did not provide a validated response body. Values are withheld, not replaced with old numbers. Automatic retry is enabled.</p></section>';
     return;
   }
-  const mesh=d.mesh.data;
-  const gov=d.governance.data;
+  const mesh=d.mesh?.data;
+  const gov=d.governance?.data;
   const est=(d.estate&&d.estate.data)||{github:{source:"UNAVAILABLE"},site:{site_posture_measured:"UNAVAILABLE"}};
   const hf=(d.hf&&d.hf.data)||{source:"UNAVAILABLE",models:[],datasets:[],spaces:[]};
-  const fl=(d.fleet&&d.fleet.data)||{source:"UNAVAILABLE",lanes:[],watchers:{}};
-  document.getElementById("updated").textContent="response checked "+new Date().toISOString().slice(0,19)+"Z";
   if(S.tab==="OVERVIEW"){
-    const gh=est.github||{};const pubs=(hf.models||[]).filter(m=>!m.private).length;
-    v.innerHTML='<div class="grid cols3">'+
-      panel("<b>ESTATE</b> / "+esc(gh.source||"UNAVAILABLE"),'<div class="tiles">'+tile("GITHUB REPOS",(gh.public_repos||gh.public_repos_measured||"?"),"g")+tile("HF MODELS",pubs+(hf.models?"/"+hf.models.length:""))+tile("HF DATASETS",(hf.datasets||[]).length,"t")+tile("HF SPACES",(hf.spaces||[]).length)+tile("SALAD LANES",fl.total_lanes||(fl.total_lanes_measured||"?"))+tile("ACTIVE LANES",fl.active?fl.active.length:"?","t")+'</div><div class="muted" style="margin-top:8px">'+esc(est.site?est.site.site_posture_measured:"")+'</div>',rcp(d.estate))+
+    const gh=est.github||{};
+    const repos=gh.source==="live"&&count(gh.public_repos)?gh.public_repos:"—";
+    const inventory=items=>hf.source==="live"&&Array.isArray(items)?items.length:"—";
+    v.innerHTML='<div class="grid">'+fleetPanel(d.fleet)+'<div class="grid cols3">'+
+      panel("<b>ESTATE</b> / "+esc(gh.source||"UNAVAILABLE"),'<div class="tiles">'+tile("GITHUB REPOS",repos)+tile("HF PUBLIC MODELS",inventory(Array.isArray(hf.models)?hf.models.filter(m=>m&&!m.private):null))+tile("HF DATASETS",inventory(hf.datasets))+tile("HF SPACES",inventory(hf.spaces))+'</div><div class="muted" style="margin-top:8px">'+esc(est.site?est.site.site_posture_measured:"")+'</div>',rcp(d.estate))+
       panel("<b>SCHOLAR-V1</b> / first receipted adapter",'<div class="big">loss '+mesh.scholar_v1.final_loss.toFixed(4)+'</div><div class="muted">2,000 steps / 9.45 GPU-hours / DSSE-signed / AUTHORIZED 2026-11-18T00:06:08Z</div><div class="sha" style="margin-top:6px">corpus sha256 '+mesh.scholar_v1.corpus_sha256.slice(0,32)+'...</div><div style="margin-top:6px"><a href="'+mesh.scholar_v1.evidence+'">'+esc(mesh.scholar_v1.model)+'</a> '+tag("RELEASED","g")+' '+tag("NO DECIPHERMENT CLAIMS","d")+'</div>',rcp(d.mesh))+
       panel("<b>DOCTRINE</b> / v11 locked",'<ul>'+(gov.governance?gov.governance.principles.map(p=>"<li>"+esc(p)+"</li>").join(""):"")+'</ul><div style="margin-top:8px">'+(gov.governance?gov.governance.gates_held.map(g=>tag("HELD "+g.split(" ")[0].toUpperCase(),"a")+" <span class='faint'>"+esc(g)+"</span>").join("<br>"):"")+'</div>',rcp(d.governance))+
-      '</div><div class="knot">~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~</div>'+panel("<b>MESH EVENT STREAM</b>",(mesh.events||[]).map(e=>'<div class="ev"><span class="ts">'+esc(e.ts)+'</span><span class="kd">'+esc(e.kind)+'</span><span>'+esc(e.detail)+'</span></div>').join(""),rcp(d.mesh));
+      '</div>'+panel("<b>MESH EVENT STREAM</b>",(mesh.events||[]).map(e=>'<div class="ev"><span class="ts">'+esc(e.ts)+'</span><span class="kd">'+esc(e.kind)+'</span><span>'+esc(e.detail)+'</span></div>').join(""),rcp(d.mesh))+'</div>';
   }
   if(S.tab==="FLEET"){
-    const active=fl.active||fl.lanes||[];
-    // Fleet containers may be live while watcher PIDs are an older snapshot.
-    const watcherProof=fl.watchers_source==="SNAPSHOT" && fl.watchers_snapshot_ts
-      ? "SNAPSHOT @ "+fl.watchers_snapshot_ts : "UNVERIFIED";
-    v.innerHTML='<div class="grid cols2">'+
-      panel("<b>FLEET LANES</b> / "+esc(fl.source||"UNAVAILABLE"),'<table><tr><th>lane</th><th>replicas</th><th>instances</th></tr>'+active.map(l=>'<tr><td>'+esc(l.lane)+'</td><td class="'+(l.replicas?"t":"faint")+'">'+esc(l.replicas!=null?l.replicas:l.status||"?")+'</td><td>'+esc(l.instances!=null?l.instances:(l.status||"-"))+'</td></tr>').join("")+'</table><div class="muted" style="margin-top:8px">total lanes '+(fl.total_lanes||fl.total_lanes_measured||"?")+' / parked '+(fl.parked_count!=null?fl.parked_count:(fl.total_lanes_measured?(fl.total_lanes_measured-active.length):"?"))+'</div>',rcp(d.fleet))+
-      panel("<b>WATCHERS</b> / "+esc(watcherProof),'<ul>'+Object.entries(fl.watchers||{}).map(([k,v2])=>"<li>"+esc(k)+": <span class='t'>"+esc(v2)+"</span></li>").join("")+'</ul><div class="muted" style="margin-top:8px">mesh_watch re-fires evals at true gates; decommissioner parks finished/stale lanes (owner fleet order).</div>',rcp(d.fleet))+
-      '</div>';
+    v.innerHTML='<div class="grid">'+fleetPanel(d.fleet,true)+watcherPanel(d.fleet?.data||{})+'</div>';
   }
   if(S.tab==="MESH"){
     v.innerHTML='<div class="grid cols2">'+
@@ -298,7 +440,11 @@ function render(){
       '</div>';
   }
 }
-function tick(){document.getElementById("clock").textContent=new Date().toISOString().slice(11,19)+"Z"}
+function tick(){
+  document.getElementById("clock").textContent=new Date().toISOString().slice(11,19)+"Z";
+  expireFeeds();
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)expireFeeds()});
 setInterval(tick,1000);tick();tabBtns();pull();setInterval(pull,30000);
 </script>
   <script src="./szl-space-hologram.js" defer data-szl-space-holo-v2="script"></script>

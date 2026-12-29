@@ -121,6 +121,19 @@ test("Models page markup is valid JavaScript after pre-existing parser repair", 
 // Exercise the *real browser pull() call path*, not just parseReceiptResponse().
 // It must actually invoke the parser and the visible audit-notice pathway.
 const JS_UNDER_TEST = match[1].slice(0, end);
+function liveFleet(active = []) {
+  const observed = active.filter(row => Number.isInteger(row.instances)).length;
+  return {
+    source: "live", ts: utcNow(), total_lanes: active.length, parked_count: 0, active,
+    coverage: {
+      metric: "running_count", requested: active.length, observed,
+      state: !active.length ? "NO_DEMAND" : observed === active.length ? "COMPLETE" : "PARTIAL",
+    },
+    watchers: { mesh_watch: "ALIVE (HISTORICAL FIXTURE)" },
+    watchers_source: "SNAPSHOT", watchers_snapshot_ts: "2026-11-19T09:40Z",
+  };
+}
+
 function syntheticPull({ publicReview, mutateAllBytes = false, fleetSource = "live", failEndpoint = null, overrides = {}, source = JS_UNDER_TEST } = {}) {
   const elements = new Map();
   function getElementById(id) {
@@ -131,7 +144,7 @@ function syntheticPull({ publicReview, mutateAllBytes = false, fleetSource = "li
     health: { version: "1.3.1" },
     estate: { github: { source: "live" }, site: { site_posture_measured: "TEST FIXTURE" } },
     hf: { source: "live", models: [], datasets: [], spaces: [] },
-    fleet: { source: fleetSource, lanes: [], watchers: { mesh_watch: "ALIVE (HISTORICAL FIXTURE)" }, watchers_source: "SNAPSHOT", watchers_snapshot_ts: "2026-11-19T09:40Z", total_lanes: 0 },
+    fleet: fleetSource === "live" ? liveFleet() : { source: fleetSource, lanes: [] },
     mesh: {
       public_review: publicReview,
       scholar_v1: {
@@ -164,11 +177,13 @@ function syntheticPull({ publicReview, mutateAllBytes = false, fleetSource = "li
   const scope = vm.createContext({
     crypto: webcrypto,
     TextDecoder,
+    AbortController, setTimeout, clearTimeout,
     fetch,
     document: { getElementById },
   });
   vm.runInContext(source, scope, { timeout: 3000, filename: "synthetic-console.js" });
   return {
+    scope,
     async run({ tab = "OVERVIEW" } = {}) {
       await vm.runInContext("pull()", scope, { timeout: 3000 });
       if (tab !== "OVERVIEW") {
@@ -182,6 +197,88 @@ function syntheticPull({ publicReview, mutateAllBytes = false, fleetSource = "li
     },
   };
 }
+
+test("deadlines bound fetch and body parsing and release the timer", async () => {
+  for (const stall of ["network", "body"]) {
+    const { scope } = syntheticPull();
+    const timers = new Map();
+    let signal, entered;
+    const stalled = new Promise(resolve => { entered = resolve; });
+    const block = () => { entered(); return new Promise(() => {}); };
+    const fetch = scope.fetch;
+    scope.fetch = async (url, init) => {
+      signal = init.signal;
+      if (stall === "network") return block();
+      const reply = await fetch(url);
+      return { ...reply, arrayBuffer: block };
+    };
+    scope.setTimeout = (cb, delay) => { timers.set(1, {cb, delay}); return 1; };
+    scope.clearTimeout = id => timers.delete(id);
+    const pending = scope.readFeed("fleet", 17);
+    await stalled;
+    assert.equal(timers.get(1).delay, 17);
+    assert.equal(signal.aborted, false);
+    timers.get(1).cb();
+    await assert.rejects(pending, /Feed timeout/);
+    assert.equal(signal.aborted, true);
+    assert.equal(timers.size, 0);
+  }
+});
+
+test("an older refresh cannot overwrite a newer failed feed", async () => {
+  const { scope, run } = syntheticPull();
+  const fetch = scope.fetch;
+  let release;
+  const pause = new Promise(resolve => { release = resolve; });
+  scope.fetch = async url => {
+    if (url === "/api/fleet") await pause;
+    return fetch(url);
+  };
+  const old = scope.pull();
+  scope.fetch = async url => {
+    if (url === "/api/fleet") throw Error("unavailable");
+    return fetch(url);
+  };
+  const { view, stale } = await run();
+  release();
+  await old;
+  assert.match(stale.textContent, /UNVERIFIED API: fleet/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH|NO DEMAND/);
+});
+
+test("a suspended page expires provider counts and later the whole response", async () => {
+  const data = liveFleet([{ lane: "gpu-a", replicas: 1, instances: 1 }]);
+  const now = Date.now();
+  data.ts = new Date(now - 240000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const { scope, run } = syntheticPull({ overrides: { fleet: { data } } });
+  const { view, stale } = await run();
+  assert.match(view.innerHTML, /COUNTS MATCH/);
+  scope.Date = class extends Date { static now(){ return now + 700000; } };
+  scope.expireFeeds();
+  assert.match(view.innerHTML, /STALE \/ INVALID/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH/);
+  assert.match(stale.textContent, /Provider timestamp expired/);
+  scope.Date = class extends Date { static now(){ return now + 920000; } };
+  scope.expireFeeds();
+  assert.match(view.innerHTML, /FEEDS UNAVAILABLE/);
+  assert.doesNotMatch(view.innerHTML, /SCHOLAR-V1/);
+});
+
+test("a malformed refresh clears previous counts and recovers on the next valid body", async () => {
+  const overrides = { fleet: { data: liveFleet([{lane: "gpu-a", replicas: 1, instances: 1}]) } };
+  const { run } = syntheticPull({ overrides });
+  const { view } = await run();
+  assert.match(view.innerHTML, /COUNTS MATCH/);
+  overrides.mesh = { data: {} };
+  overrides.fleet.data = liveFleet([{lane: "gpu-a", replicas: 1, instances: "UNKNOWN"}]);
+  const broken = await run();
+  assert.equal(broken.live, false);
+  assert.match(view.innerHTML, /VIEW UNAVAILABLE/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH|SCHOLAR-V1/);
+  delete overrides.mesh;
+  assert.equal((await run()).live, true);
+  assert.match(view.innerHTML, /PARTIAL/);
+});
 
 test("browser pull rejects every tampered HTTP-200 receipt instead of accepting JSON", async () => {
   const { live, stale, view } = await syntheticPull({ mutateAllBytes: true }).run();
@@ -209,6 +306,86 @@ test("live fleet never promotes historical watcher PIDs to live UI", async () =>
   assert.doesNotMatch(view.innerHTML, /WATCHERS<\/b> \/ live/);
 });
 
+function renderFleet(data, tab = "FLEET", failEndpoint = null) {
+  return syntheticPull({ overrides: { fleet: { data } }, failEndpoint }).run({ tab });
+}
+
+test("overview and detail separate checked response time from the provider observation", async () => {
+  const data = liveFleet([{ lane: "gpu-a", replicas: 2, instances: 2 }]);
+  data.ts = new Date(Date.now() - 300000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  for (const tab of ["OVERVIEW", "FLEET"]) {
+    const { view } = await renderFleet(data, tab);
+    assert.match(view.innerHTML, /COUNTS MATCH/);
+    assert.ok(view.innerHTML.includes("Provider observation · <time>" + data.ts));
+    assert.match(view.innerHTML, /API response · <time>/);
+    assert.match(view.innerHTML, /Readiness remains unverified/);
+    const { view: stale, stale: banner } = await renderFleet({ ...data, ts: "2001-01-01T00:00:00Z" }, tab);
+    assert.match(stale.innerHTML, /STALE \/ INVALID/);
+    assert.match(banner.textContent, /Provider timestamp expired or invalid/);
+    assert.doesNotMatch(stale.innerHTML, /COUNTS MATCH|Desired replicas|gpu-a/);
+  }
+});
+
+test("partial running coverage keeps measured zero separate from unknown and no demand", async () => {
+  const data = liveFleet([
+    { lane: "gpu-a", replicas: 1, instances: 0 },
+    { lane: "gpu-b", replicas: 2, instances: "UNKNOWN" },
+  ]);
+  data.total_lanes = 3;
+  data.parked_count = 1;
+  const { view, stale } = await renderFleet(data, "FLEET", "governance");
+  assert.match(view.innerHTML, /PARTIAL/);
+  assert.match(view.innerHTML, /1 \/ 2/);
+  assert.match(view.innerHTML, /gpu-a<\/th><td>1<\/td><td class="unknown">0<\/td>/);
+  assert.match(view.innerHTML, /gpu-b<\/th><td>2<\/td><td class="unknown">UNKNOWN<\/td>/);
+  assert.match(stale.textContent, /Running counts missing for 1 of 2/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH|SCHOLAR-V1/);
+  const idle = await renderFleet(liveFleet());
+  assert.match(idle.view.innerHTML, /NO DEMAND/);
+  assert.match(idle.view.innerHTML, /Reported groups<\/div><div class="v ">0</);
+  assert.doesNotMatch(idle.view.innerHTML, /COUNTS MATCH|PARTIAL/);
+});
+
+test("opposite instance deltas cannot cancel into a healthy aggregate", async () => {
+  const data = liveFleet([
+    { lane: "gpu-a", replicas: 2, instances: 1 },
+    { lane: "gpu-b", replicas: 1, instances: 2 },
+  ]);
+  const { view, stale } = await renderFleet(data);
+  assert.match(view.innerHTML, /COUNT MISMATCH/);
+  assert.match(stale.textContent, /differ on 2 of 2/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH/);
+});
+
+test("malformed fleet data stays unverified even with a valid HTTP receipt", async () => {
+  const row = { lane: "gpu-a", replicas: 1, instances: 1 };
+  const data = liveFleet([row]);
+  for (const bad of [
+    { total_lanes: 3 }, { parked_count: -1 }, { active: {} }, { coverage: null },
+    { coverage: { ...data.coverage, observed: 0 } },
+    { coverage: { ...data.coverage, metric: "ready_count" } },
+    { coverage: { ...data.coverage, state: "NO_DEMAND" } },
+    { active: [{ ...row, instances: false }] },
+    { active: [{ ...row, replicas: 2**31, instances: 2**31 }] },
+    { active: [{ ...row, lane: "<img>" }] },
+    liveFleet([row, row]),
+  ]) {
+    const { view, stale } = await renderFleet({ ...data, ...bad });
+    assert.match(stale.textContent, /Inconsistent fleet evidence/);
+    assert.doesNotMatch(view.innerHTML, /COUNTS MATCH|Desired replicas|gpu-a|<img>/);
+  }
+});
+
+test("snapshot samples never imply parked groups and are escaped as text", async () => {
+  const { view } = await renderFleet({
+    source: "DEGRADED (probe failed)", snapshot_ts: "2026-11-19T09:40Z",
+    total_lanes_measured: 73, lanes: [{ lane: "<img>", status: "historical" }],
+  });
+  assert.match(view.innerHTML, /Historical lanes measured · 73/);
+  assert.match(view.innerHTML, /&lt;img&gt;/);
+  assert.doesNotMatch(view.innerHTML, /<img>|parked 72|COUNTS MATCH|Running instances/);
+});
+
 test("browser pull withholds stale and malformed proof-critical feeds with matching hashes", async () => {
   for (const override of [{ ts: "2001-01-01T00:00:00Z" }, { data: [] }, { ts: undefined }]) {
     const result = await syntheticPull({ overrides: { governance: override } }).run();
@@ -228,8 +405,8 @@ test("browser pull with one failing proof-critical API withholds cards", async (
 
 test("mutation sentinels prove these tests catch bypassed verification and hidden warnings", async () => {
   const unverified = JS_UNDER_TEST.replace(
-    'res[e]=await parseReceiptResponse(await fetch("/api/"+e,{cache:"no-store"}));',
-    'res[e]=await (await fetch("/api/"+e,{cache:"no-store"})).json();',
+    '.then(response=>parseReceiptResponse(response))',
+    '.then(response=>response.json())',
   );
   assert.notEqual(unverified, JS_UNDER_TEST, "source must call receipt parser in pull()");
   const unsafe = await syntheticPull({ source: unverified, mutateAllBytes: true }).run();

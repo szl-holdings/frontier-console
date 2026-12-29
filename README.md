@@ -35,9 +35,31 @@ Whether the repository is non-clinical is UNKNOWN. Personal and confidential dat
 | /api/health | uptime, version, self sha256 of app.py |
 | /api/estate | org stats (live), doctrine, links |
 | /api/hf | live HF org inventory: models / datasets / spaces + runtime stages |
-| /api/fleet | Salad fleet lanes (live if key set; else labeled snapshot) |
-| /api/mesh | khipu receipts, mesh events, and the public source review shown under Models |
+| /api/fleet | Reported groups, desired replicas, running counts, coverage and observation time |
+| /api/mesh | khipu receipts: scholar-v1 completion, outreach sends, proof results, mesh events, and public review snapshots |
 | /api/governance | doctrine, trust ceiling, open/held gates, standards positions |
+
+## Reading fleet evidence
+
+The response timestamp belongs to the HTTP envelope. The provider observation
+time in `data.ts` stays fixed across the five-minute cache window. A single
+[Salad group listing](https://docs.salad.com/reference/saladcloud-api/container-groups/list-container-groups)
+supplies the targets and `current_state.instance_status_counts.running_count`.
+In v1.4, `active` means groups with positive targets and `active[].instances`
+means running instances only. Clients must check `coverage.metric` for
+`running_count` before interpreting that field. Zero-target groups may still
+be draining. The counts describe only the returned listing.
+
+`coverage.observed` counts valid running measurements, including zero.
+`coverage.requested` counts groups with positive targets. Complete coverage
+can still show a deficit or surplus. A missing count is `UNKNOWN`. A missing
+or invalid group list withholds live totals. No provider key yields a dated
+snapshot. The UI keeps sample rows separate from current observations.
+
+Release admission requires a fresh observation with at least one positive
+target, consistent totals and matching counts in every requested group.
+This checks demand against reported supply. Application readiness, model
+quality and publication authorization remain separate.
 
 ## Reviewing public source claims
 
