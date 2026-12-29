@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 from test_receipt_contract import load_app
 from tools import review_public_sources as review
+from tools.review_contract import browser_pin, projection, review_matches
+from pathlib import Path
 
 
 app = load_app()
@@ -29,6 +31,26 @@ class PublicReviewTests(unittest.TestCase):
             for i, key in enumerate(("kimi", "nemotron")):
                 self.assertEqual(claim[key], original["reviewers"][i]["votes"][claim["repo"]])
         self.assertFalse(json.loads(app.readyz().body)["data"]["productionAuthorization"])
+
+    def test_source_pins_and_browser_agree(self):
+        raw = Path(app.REVIEW_PATH).read_bytes()
+        actual = app.public_review()
+        self.assertTrue(review_matches(actual, raw))
+        self.assertEqual(projection(raw), actual)
+        html = Path(app.REVIEW_PATH).with_name("index.html").read_text(encoding="utf-8")
+        self.assertIn('const REVIEW_PIN="' + browser_pin(actual) + '";', html)
+        self.assertEqual(json.loads(app.readyz().body)["data"]["reviewStatus"], "SNAPSHOT")
+
+    def test_invalid_source_fails_even_after_repin(self):
+        for invalid in ({"start": True}, {"end": 0}, {"commit": "a" * 64},
+                        {"path": "unrelated.md"}, {"claim": "  "}):
+            report = json.loads(Path(app.REVIEW_PATH).read_bytes())
+            report["sources"][0].update(invalid)
+            raw = json.dumps(report).encode()
+            self.assertFalse(review_matches(app.public_review(), raw))
+            with patch.object(app, "REVIEW_SHA256", hashlib.sha256(raw).hexdigest()), \
+                    patch.object(app.io, "open", return_value=io.BytesIO(raw)):
+                self.assertEqual(json.loads(app.readyz().body)["data"]["reviewStatus"], "UNAVAILABLE")
 
     def test_review_metadata(self):
         with open(app.REVIEW_PATH, "rb") as f:

@@ -29,7 +29,8 @@ cid=$(docker run --detach --network none --read-only --cap-drop ALL \
 docker exec "$cid" python -c 'import os,sys; sys.exit(0 if os.geteuid() != 0 and sys.version_info[:3] == (3,11,18) else 1)'
 app_sha=$(sha256sum app.py | cut -d' ' -f1)
 html_sha=$(sha256sum static/index.html | cut -d' ' -f1)
-docker exec -i "$cid" python - --app-sha "$app_sha" --html-sha "$html_sha" < tools/runtime_smoke.py
+review_sha=$(python3 tools/review_contract.py static/public-review.json --image)
+docker exec -i "$cid" python - --review-sha "$review_sha" --app-sha "$app_sha" --html-sha "$html_sha" < tools/runtime_smoke.py
 css_sha=$(sha256sum static/szl-space-hologram.css | cut -d' ' -f1)
 js_sha=$(sha256sum static/szl-space-hologram.js | cut -d' ' -f1)
 docker exec -i "$cid" python - "$css_sha" "$js_sha" < tools/asset_smoke.py

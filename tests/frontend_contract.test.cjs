@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { createHash, webcrypto } = require("node:crypto");
-const { TextDecoder } = require("node:util");
+const { TextDecoder, TextEncoder } = require("node:util");
 const { test } = require("node:test");
 
 // Execute exactly the production inline script without its timer/bootstrap tail.
@@ -176,7 +176,7 @@ function syntheticPull({ publicReview, mutateAllBytes = false, fleetSource = "li
   };
   const scope = vm.createContext({
     crypto: webcrypto,
-    TextDecoder,
+    TextDecoder, TextEncoder,
     AbortController, setTimeout, clearTimeout,
     fetch,
     document: { getElementById },
@@ -470,7 +470,8 @@ test("Models view distinguishes reviewed lines, disagreement and missing evidenc
   const snapshot = {
     state: "SNAPSHOT", reviewed_utc: raw.reviewed_utc, input_sha256: raw.input_sha256,
     claims: raw.sources.map(s => ({
-      ...s, kimi: raw.reviewers[0].votes[s.repo], nemotron: raw.reviewers[1].votes[s.repo],
+      repo:s.repo, claim:s.claim, commit:s.commit, start:s.start, end:s.end,
+      kimi: raw.reviewers[0].votes[s.repo], nemotron: raw.reviewers[1].votes[s.repo],
     })),
   };
   async function models(review) {
@@ -483,18 +484,39 @@ test("Models view distinguishes reviewed lines, disagreement and missing evidenc
   assert.match(normal, /Kimi K3.1 Pro/);
   assert.match(normal, /Nemotron 3.5 Super/);
   assert.ok(normal.includes(snapshot.reviewed_utc));
-  for (const row of snapshot.claims) {
-    assert.ok(normal.includes("/blob/" + row.commit + "/" + row.path + "#L" + row.start + "-L" + row.end));
+  for (const row of raw.sources) {
+    const url = `https://github.com/szl-holdings/${row.repo}/blob/${row.commit}/${row.path}#L${row.start}-L${row.end}`;
+    assert.ok(normal.includes(`href="${url}"`), url);
+  }
+  assert.match(normal, /Verification details/);
+  const candidate = structuredClone(snapshot);
+  for (const mutate of [
+    r => { r.reviewed_utc = "2026-01-01T00:00:00Z"; },
+    r => { r.claims[0].start++; },
+    r => { r.claims[0].commit = "a".repeat(40); },
+    r => { r.claims.reverse(); },
+    r => { r.claims[0].nemotron = "UNPROVEN"; },
+    r => { r.claims[1].extra = 1; },
+    r => { r.claims[2].claim = "<i>wrong</i>"; },
+  ]) {
+    const changed = structuredClone(candidate);
+    mutate(changed);
+    const html = await models(changed);
+    assert.match(html, /UNAVAILABLE/);
+    assert.match(html, /HUGGING FACE/);
+    assert.doesNotMatch(html, /Kimi K3.1 Pro|<i>wrong/);
   }
   const first = snapshot.claims[0];
   first.nemotron = first.kimi === "SUPPORTED" ? "UNPROVEN" : "SUPPORTED";
   first.claim = "<img src=x>";
-  const dispute = await models(snapshot);
+  assert.match(await models(snapshot), /UNAVAILABLE/);
+  // Exercise rendering independently of the immutable snapshot that ships today.
+  const dispute = context.publicReview({_reviewVerified:true, data:{public_review:snapshot}});
   assert.match(dispute, /DISAGREEMENT/);
   assert.ok(dispute.includes("&lt;img src=x&gt;"));
   assert.ok(!dispute.includes("<img src=x>"));
   first.commit = "invalid";
-  assert.match(await models(snapshot), /UNAVAILABLE/);
+  assert.match(context.publicReview({_reviewVerified:true, data:{public_review:snapshot}}), /UNAVAILABLE/);
   assert.match(await models(undefined), /UNAVAILABLE/);
   assert.ok(!(await models({ state: "UNAVAILABLE" })).includes("Kimi K3.1 Pro"));
 });

@@ -78,11 +78,19 @@ The public web server never initiates these requests.
 ```sh
 python3 tools/review_public_sources.py --review-public-excerpts > candidate.json
 sha256sum candidate.json
+python3 tools/review_contract.py candidate.json
 ```
 
 A nonzero exit means the candidate is incomplete. Keep it out of the served
 snapshot. Review successful output and its source links before replacing
-`static/public-review.json` and the matching `REVIEW_SHA256` in one change.
+`static/public-review.json`, `REVIEW_SHA256` in app.py (file digest), and
+`REVIEW_PIN` in static/index.html (the second command's digest of the displayed
+fields) together. Check that the reviewed sources match the review tool's pins.
+The browser verifies the displayed fields after checking the API response.
+Missing or mismatched reviews are withheld. The installed image and live
+admission checks compare the served review with the checkout independently.
+The /readyz reviewStatus field reports snapshot availability separately from
+the production decision.
 The catalog digests identify Ollama manifests, not the cloud provider's model
 weights. The input digest covers the normalized request messages. The response
 timestamp is separate from the review timestamp. A mismatched snapshot renders
@@ -98,6 +106,26 @@ uvicorn app:app --port 7860
 For pinned source tests, a no-network Docker smoke test and exact publication
 hashes, see the [runtime smoke and publication hold](docs/operations/RUNTIME_SMOKE_AND_PUBLICATION_HOLD.md).
 Matching `X-SZL-Receipt` authenticates no signer: it checks raw-body bytes only.
+
+## Browser verification
+
+On an isolated Linux test host with the locked console dependencies and
+Playwright Chromium installed, run `python3 -m tools.browser_contract` from
+the checkout root. It uses a temporary browser context and the FastAPI app in
+the same process. The browser receives real application responses with
+external inventory providers replaced by fixtures. It checks both layouts,
+source links, vote labels, mismatches, outages, recovery, and snapshot labels.
+The live deployment check remains a separate read-only command,
+`python3 tools/live_admission.py`.
+
+To rehearse a reviewed change to both the backend and the page, run
+`python3 tools/rehearse_frontend_rollback.py --with-app <previous-sha> <candidate-sha>`
+from an isolated checkout with locked dependencies. Supply two trusted full
+commit IDs. This runs each checkout's app code on loopback. It checks the
+baseline, candidate and restored versions, rejecting the opposite backend and
+HTML hashes at each step. The review, other static files, image definition
+and dependencies must be identical. Omit `--with-app` for a page-only change.
+A rehearsal does not approve a rollout.
 
 ## Deploy to szlholdings.com
 

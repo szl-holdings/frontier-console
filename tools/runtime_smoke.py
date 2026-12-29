@@ -39,9 +39,12 @@ def data_for(response):
     return envelope["data"]
 
 
-def check(port, app_sha, html_sha):
-    if not all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in (app_sha, html_sha)):
-        raise ValueError("two independent SHA-256 expectations are required")
+def check(port, app_sha, html_sha, review_sha):
+    # Only the source rehearsal can pass None for a revision predating reviews.
+    # The image CLI always requires a digest. Legacy responses must lack the key.
+    hashes = (app_sha, html_sha) if review_sha is None else (app_sha, html_sha, review_sha)
+    if not all(isinstance(d, str) and re.fullmatch(r"[0-9a-f]{64}", d) for d in hashes):
+        raise ValueError("independent SHA-256 expectations are required")
     until = time.monotonic() + 15
     while True:
         try:
@@ -61,6 +64,14 @@ def check(port, app_sha, html_sha):
         raise ValueError("root route did not serve HTML")
     if hashlib.sha256(page).hexdigest() != html_sha:
         raise ValueError("served HTML does not match GitHub checkout")
+    mesh = data_for(get(port, "/api/mesh"))
+    review = mesh.get("public_review")
+    if review_sha is None:
+        if "public_review" in mesh:
+            raise ValueError("unexpected review on a pre-review revision")
+    elif (not isinstance(review, dict) or review.get("state") != "SNAPSHOT"
+          or hashlib.sha256(json.dumps(review, sort_keys=True).encode()).hexdigest() != review_sha):
+        raise ValueError("served review does not match checkout projection")
     fleet = data_for(get(port, "/api/fleet"))
     if fleet.get("source") != "SNAPSHOT (SALAD_API_KEY not configured)":
         raise ValueError("credential-free fleet response is not labeled snapshot")
@@ -69,7 +80,7 @@ def check(port, app_sha, html_sha):
         raise ValueError("snapshot timestamp missing or malformed")
     datetime.fromisoformat(stamp[:-1] + "+00:00")  # valid date; NOT a freshness test
     return {"runtime_smoke": "PASS", "app_sha256": app_sha, "html_sha256": html_sha,
-            "fleet_mode": "SNAPSHOT", "production_admission": "NOT_EVALUATED"}
+            "review_sha256": review_sha, "fleet_mode": "SNAPSHOT", "production_admission": "NOT_EVALUATED"}
 
 
 if __name__ == "__main__":
@@ -77,5 +88,6 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=7860)
     parser.add_argument("--app-sha", required=True)
     parser.add_argument("--html-sha", required=True)
+    parser.add_argument("--review-sha", required=True)
     args = parser.parse_args()
-    print(json.dumps(check(args.port, args.app_sha, args.html_sha), sort_keys=True))
+    print(json.dumps(check(args.port, args.app_sha, args.html_sha, args.review_sha), sort_keys=True))

@@ -77,6 +77,15 @@ footer{padding:14px 18px;border-top:1px solid var(--line);color:var(--faint);fon
   footer{gap:6px 12px;overflow-wrap:anywhere}
 }
 ul{list-style:none} ul li{padding:3px 0} ul li::before{content:':: ';color:var(--lime)}
+.review-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:16px}
+.review-card header{padding:0 0 12px;background:none;justify-content:space-between;gap:6px;margin-bottom:6px}
+.review-card h3{color:var(--ink);font-size:16px}
+.review-card .ev{justify-content:space-between;align-items:center}
+.review-card a{margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
+.review-details{margin-top:14px;color:var(--dim)}
+.review-details summary{color:var(--teal);cursor:pointer;min-height:28px}
+.review-details p{margin-bottom:8px}
+.review-details code{font-size:12px}
 </style>
   <meta name="szl-space-slug" content="frontier-console" data-szl-space-holo-v2="true" />
   <link rel="stylesheet" href="./szl-space-hologram.css" data-szl-space-holo-v2="style" />
@@ -148,6 +157,7 @@ function auditNotices(res){
   if(res.hf&&hfSource!=="live")notices.push("HF INVENTORY NOT LIVE: "+String(hfSource||"UNKNOWN"));
   const githubSource=res.estate&&res.estate.data&&res.estate.data.github&&res.estate.data.github.source;
   if(res.estate&&githubSource!=="live")notices.push("GITHUB CENSUS NOT LIVE: "+String(githubSource||"UNKNOWN"));
+  if(res.mesh && !res.mesh._reviewVerified)notices.push("PRODUCT REVIEW UNAVAILABLE");
   if(res.mesh)notices.push("HISTORICAL MESH VALUES: response hash does NOT verify model signatures or current training status");
   return notices;
 }
@@ -156,6 +166,43 @@ function rcp(d){
     ? "response SHA-256 checked "+d._rc.slice(0,31)+"..."
     : "UNVERIFIED — no matched response hash";
 }
+// Bound to the independently reviewed checkout, never to a value in the response.
+const REVIEW_PIN="dcb96dafbd6bbc03f55b104ac6d0a9fef04ac0187299d90f0e8f2530c2118374";
+async function matchesReviewPin(review, expectedHash) {
+  try {
+    if (!review || typeof review !== 'object' || Array.isArray(review)) return false;
+    const keys = Object.keys(review).sort();
+    if (JSON.stringify(keys) !== JSON.stringify(['claims','input_sha256','reviewed_utc','state'])) return false;
+    if (review.state !== 'SNAPSHOT') return false;
+    if (typeof review.reviewed_utc !== 'string') return false;
+    if (typeof review.input_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(review.input_sha256)) return false;
+    if (!Array.isArray(review.claims) || review.claims.length !== 3) return false;
+    for (const r of review.claims) {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) return false;
+      const rk = Object.keys(r).sort();
+      if (JSON.stringify(rk) !== JSON.stringify(['claim','commit','end','kimi','nemotron','repo','start'])) return false;
+      for (const k of ['repo','claim','commit','kimi','nemotron']) if (typeof r[k] !== 'string' || r[k] === '') return false;
+      if (!Number.isSafeInteger(r.start) || r.start <= 0) return false;
+      if (!Number.isSafeInteger(r.end) || r.end <= 0 || r.end < r.start) return false;
+    }
+    if (typeof expectedHash !== 'string' || !/^[0-9a-f]{64}$/.test(expectedHash)) return false;
+    if (typeof crypto==="undefined" || !crypto.subtle) return false;
+    const tuple = [review.state, review.reviewed_utc, review.input_sha256,
+      review.claims.map(r => [r.repo, r.claim, r.commit, r.start, r.end, r.kimi, r.nemotron])];
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(tuple)));
+    const hex = Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+    return hex === expectedHash;
+  } catch { return false; }
+}
+
+async function checkFeed(endpoint, payload){
+  if(endpoint==="mesh"){
+    // Leave the hashed response object intact and gate just the review cards.
+    payload._reviewVerified=await matchesReviewPin(payload.data.public_review, REVIEW_PIN);
+  }
+  return payload;
+}
+
 // Bound the whole operation, including stalled bodies and receipt verification.
 async function readFeed(endpoint, timeoutMs=8000){
   const controller=new AbortController();
@@ -168,7 +215,8 @@ async function readFeed(endpoint, timeoutMs=8000){
   });
   try{
     const request=fetch("/api/"+endpoint,{cache:"no-store",signal:controller.signal})
-      .then(response=>parseReceiptResponse(response));
+      .then(response=>parseReceiptResponse(response))
+      .then(payload=>checkFeed(endpoint,payload));
     return await Promise.race([request,deadline]);
   }finally{
     clearTimeout(timer);
@@ -338,8 +386,8 @@ function publicReview(meshResponse){
   const review=meshResponse.data.public_review;
   const title="<b>PUBLIC EVIDENCE</b> / independent model review";
   const unavailable=()=>panel(title,tag("UNAVAILABLE","a")+
-    '<p class="muted">A complete, pinned review is required to display claims.</p>',rcp(meshResponse));
-  if(!review || review.state!=="SNAPSHOT" || !Array.isArray(review.claims) ||
+    '<p class="muted">Review data is missing or differs from the version packaged with this page. Claims are hidden until the next verified refresh.</p>',rcp(meshResponse));
+  if(meshResponse._reviewVerified!==true || !review || review.state!=="SNAPSHOT" || !Array.isArray(review.claims) ||
       review.claims.length!==3 || !/^[0-9a-f]{64}$/.test(review.input_sha256) ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(review.reviewed_utc))return unavailable();
   const cards=[];
@@ -354,8 +402,8 @@ function publicReview(meshResponse){
       "#L"+row.start+"-L"+row.end;
     const verdict=reviewVerdict(row.kimi,row.nemotron);
     if(!verdict)return unavailable();
-    cards.push('<article class="tile"><h3>'+names.get(row.repo)+'</h3>'+
-      '<p style="margin:8px 0">'+tag(verdict.label,verdict.tone)+'</p>'+
+    cards.push('<article class="tile review-card"><header><h3>'+names.get(row.repo)+'</h3>'+
+      tag(verdict.label,verdict.tone)+'</header>'+
       '<p class="muted">Claim under review</p><p>'+esc(row.claim)+'</p>'+
       '<div class="ev">Kimi K3.1 Pro '+badge(row.kimi)+'</div>'+
       '<div class="ev">Nemotron 3.5 Super '+badge(row.nemotron)+'</div>'+
@@ -364,10 +412,12 @@ function publicReview(meshResponse){
     names.delete(row.repo);
   }
   return panel(title,'<p style="margin-bottom:12px">'+tag("SNAPSHOT","d")+' '+esc(review.reviewed_utc)+
-    ' · Two Ollama Cloud models assessed the same excerpts. These judgments apply only to the cited lines.</p>'+
+    ' · Each model reviewed the same source lines. The results apply only to those lines.</p>'+
     '<div class="grid cols3">'+cards.join("")+'</div>'+
-    '<p class="muted" style="margin-top:10px">Review input SHA-256 · '+review.input_sha256+
-    '<br>Current service availability and production approval remain separate checks.</p>',rcp(meshResponse));
+    '<details class="review-details"><summary>Verification details</summary>'+
+    '<p>Checked against the review packaged with this page. Current availability and production approval are separate checks.</p>'+
+    '<p>Review input SHA-256<br><code>'+esc(review.input_sha256)+'</code></p>'+
+    '<p>Displayed fields SHA-256<br><code>'+REVIEW_PIN+'</code></p></details>',rcp(meshResponse));
 }
 function render(){
   const v=document.getElementById("view");

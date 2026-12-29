@@ -18,6 +18,11 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
 
+if __name__ == "__main__" and not __package__:
+    from review_contract import review_matches
+else:
+    from tools.review_contract import review_matches
+
 ROOT = Path(__file__).resolve().parents[1]
 SPACE = "SZLHOLDINGS/frontier-console"
 SPACE_API = "https://huggingface.co/api/spaces/" + SPACE
@@ -295,6 +300,16 @@ def assess(
             + " Hub=" + (sha256(remote) if remote is not None else "UNAVAILABLE"),
         )
 
+    review_path = "static/public-review.json"
+    try:
+        raw_review = (root / review_path).read_bytes()
+    except OSError:
+        raw_review = None
+    pinned_review = (safe_read("review_pinned_hub_read", SPACE_HUB + "/resolve/" + hub_sha + "/" + review_path)
+                     if hub_sha else None)
+    _result(checks, "review_source_parity", bool(raw_review) and raw_review == pinned_review,
+            "immutable review artifact must equal checkout bytes")
+
     page = safe_read("live_frontend_read", LIVE_URL + "/")
     _result(
         checks, "served_frontend_parity",
@@ -358,6 +373,10 @@ def assess(
                 _result(checks, "health_self_sha256_parity",
                         canonical_app_sha is not None and data.get("self_sha256") == canonical_app_sha,
                         "API health self_sha256 must match exact canonical GitHub app.py bytes")
+            elif endpoint == "mesh":
+                _result(checks, "review_projection_parity",
+                        review_matches(data.get("public_review"), raw_review),
+                        "served review must match the checkout claims, source lines, votes and date")
             elif endpoint == "fleet":
                 _result(checks, "fleet_live_provenance", *fleet_evidence(data, now=now))
             elif endpoint == "hf":
@@ -377,7 +396,8 @@ def assess(
             _result(checks, name + "_hash_envelope", False, "API unavailable or unverified (" + type(e).__name__ + ")")
             _result(checks, name + "_freshness", False, "cannot prove server timestamp freshness")
             required = {"health": "health_version_parity", "fleet": "fleet_live_provenance",
-                        "hf": "hf_inventory_live", "estate": "github_census_live"}
+                        "hf": "hf_inventory_live", "estate": "github_census_live",
+                        "mesh": "review_projection_parity"}
             if endpoint in required:
                 _result(checks, required[endpoint], False, "API unavailable")
             if endpoint == "health":
