@@ -484,8 +484,9 @@ test("Models view distinguishes reviewed lines, disagreement and missing evidenc
   assert.match(normal, /Kimi K3.1 Pro/);
   assert.match(normal, /Nemotron 3.5 Super/);
   assert.ok(normal.includes(snapshot.reviewed_utc));
-  for (const row of snapshot.claims) {
-    assert.ok(normal.includes("/blob/" + row.commit + "/" + row.path + "#L" + row.start + "-L" + row.end));
+  for (const row of raw.sources) {
+    const url = `https://github.com/szl-holdings/${row.repo}/blob/${row.commit}/${row.path}#L${row.start}-L${row.end}`;
+    assert.ok(normal.includes(`href="${url}"`), url);
   }
   assert.match(normal, /Verification details/);
   const candidate = structuredClone(snapshot);
