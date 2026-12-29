@@ -40,8 +40,11 @@ def data_for(response):
 
 
 def check(port, app_sha, html_sha, review_sha):
-    if not all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in (app_sha, html_sha, review_sha)):
-        raise ValueError("three independent SHA-256 expectations are required")
+    # Only the source rehearsal can pass None for a revision predating reviews.
+    # The image CLI always requires a digest. Legacy responses must lack the key.
+    hashes = (app_sha, html_sha) if review_sha is None else (app_sha, html_sha, review_sha)
+    if not all(isinstance(d, str) and re.fullmatch(r"[0-9a-f]{64}", d) for d in hashes):
+        raise ValueError("independent SHA-256 expectations are required")
     until = time.monotonic() + 15
     while True:
         try:
@@ -61,9 +64,13 @@ def check(port, app_sha, html_sha, review_sha):
         raise ValueError("root route did not serve HTML")
     if hashlib.sha256(page).hexdigest() != html_sha:
         raise ValueError("served HTML does not match GitHub checkout")
-    review = data_for(get(port, "/api/mesh")).get("public_review")
-    if (not isinstance(review, dict) or review.get("state") != "SNAPSHOT"
-            or hashlib.sha256(json.dumps(review, sort_keys=True).encode()).hexdigest() != review_sha):
+    mesh = data_for(get(port, "/api/mesh"))
+    review = mesh.get("public_review")
+    if review_sha is None:
+        if "public_review" in mesh:
+            raise ValueError("unexpected review on a pre-review revision")
+    elif (not isinstance(review, dict) or review.get("state") != "SNAPSHOT"
+          or hashlib.sha256(json.dumps(review, sort_keys=True).encode()).hexdigest() != review_sha):
         raise ValueError("served review does not match checkout projection")
     fleet = data_for(get(port, "/api/fleet"))
     if fleet.get("source") != "SNAPSHOT (SALAD_API_KEY not configured)":

@@ -118,6 +118,15 @@ source links, vote labels, mismatches, outages, recovery, and snapshot labels.
 The live deployment check remains a separate read-only command,
 `python3 tools/live_admission.py`.
 
+To rehearse a reviewed change to both the backend and the page, run
+`python3 tools/rehearse_frontend_rollback.py --with-app <previous-sha> <candidate-sha>`
+from an isolated checkout with locked dependencies. Supply two trusted full
+commit IDs. This runs each checkout's app code on loopback. It checks the
+baseline, candidate and restored versions, rejecting the opposite backend and
+HTML hashes at each step. The review, other static files, image definition
+and dependencies must be identical. Omit `--with-app` for a page-only change.
+A rehearsal does not approve a rollout.
+
 ## Deploy to szlholdings.com
 
 The container runs anywhere Docker runs. Recommended path: owner-gated Cloudflare onboarding (billing and DNS are owner-only per doctrine), point szlholdings.com at the console host, HTTPS via Cloudflare or Caddy. No secrets are required for public operation; SALAD_API_KEY (optional) unlocks live fleet telemetry.

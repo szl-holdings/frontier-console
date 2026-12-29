@@ -40,6 +40,16 @@ class RuntimeSmokeTests(unittest.TestCase):
             with self.subTest(review=review), self.assertRaisesRegex(ValueError, "served review"):
                 self.check({**self.responses(), "/api/mesh": api({"public_review": review})})
 
+    def test_old_revisions_require_the_review_field_to_be_absent(self):
+        replies = self.responses()
+        with patch.object(smoke, "get", side_effect=lambda _port, path: replies[path]):
+            with self.assertRaisesRegex(ValueError, "unexpected review"):
+                smoke.check(7860, APP, HTML, None)
+            replies["/api/mesh"] = api({})
+            self.assertIsNone(smoke.check(7860, APP, HTML, None)["review_sha256"])
+            with self.assertRaisesRegex(ValueError, "served review"):
+                smoke.check(7860, APP, HTML, REVIEW_SHA)
+
     def test_success_only_proves_source_and_snapshot(self):
         result = self.check(self.responses())
         self.assertEqual(result["fleet_mode"], "SNAPSHOT")
