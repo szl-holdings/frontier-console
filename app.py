@@ -18,7 +18,7 @@ from typing import Any, Dict, List
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, Response
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 START_TS = time.time()
 HF_ORG = "SZLHOLDINGS"
 GH_ORG = "szl-holdings"
@@ -365,6 +365,7 @@ def readyz():
     return receipted({
         "app": "frontier-console",
         "version": APP_VERSION,
+        "reviewStatus": public_review()["state"],
         "ready": True,
         "operationalReady": True,
         "productionReady": False,
@@ -460,6 +461,13 @@ def public_review():
         claims = []
         for source in sources:
             key = source["repo"]
+            path = "training/train_wave.py" if key == "szl-forge" else "README.md"
+            if (source["path"] != path or not _review_digest(source["sha256"])
+                    or not re.fullmatch(r"[0-9a-f]{40}", source["commit"])
+                    or not isinstance(source["claim"], str) or not source["claim"].strip()
+                    or type(source["start"]) is not int or type(source["end"]) is not int
+                    or not 1 <= source["start"] <= source["end"] < 2**53):
+                return missing
             claims.append({
                 **{k: source[k] for k in ("repo", "claim", "commit", "start", "end")},
                 "kimi": reviewers[0]["votes"][key],
@@ -469,7 +477,7 @@ def public_review():
             "state": "SNAPSHOT", "reviewed_utc": report["reviewed_utc"],
             "input_sha256": report["input_sha256"], "claims": claims,
         }
-    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, RecursionError):
         return missing
 
 

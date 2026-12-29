@@ -7,6 +7,11 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from tools.review_contract import projection
+
+REVIEW_FILE = "static/public-review.json"
+RAW_REVIEW = (Path(__file__).resolve().parents[1] / REVIEW_FILE).read_bytes()
+
 MODULE = Path(__file__).resolve().parents[1] / "tools" / "live_admission.py"
 spec = importlib.util.spec_from_file_location("szl_live_admission", MODULE)
 admission = importlib.util.module_from_spec(spec)
@@ -29,6 +34,7 @@ def fixture(fleet_source="live"):
                   b'<script src="./szl-space-hologram.js" defer></script>'
                   b'<script>const message="healthy";</script></html>\n')
     urls = {
+        admission.SPACE_HUB + "/resolve/" + SHA + "/" + REVIEW_FILE: (RAW_REVIEW, {}),
         admission.SPACE_API: (json.dumps({
             "sha": SHA, "runtime": {"stage": "RUNNING", "sha": SHA}
         }).encode(), {}),
@@ -42,6 +48,8 @@ def fixture(fleet_source="live"):
         urls[admission.LIVE_URL + "/" + name] = (data, {"content-type": mime + "; charset=utf-8"})
     for ep in admission.ENDPOINTS:
         data = {"source": "live"}
+        if ep == "mesh":
+            data = {"public_review": projection(RAW_REVIEW)}
         if ep == "health":
             data = {"version": "1.3.1", "self_sha256": hashlib.sha256(local_app).hexdigest()}
         if ep == "estate":
@@ -134,6 +142,7 @@ class AdmissionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="szl-admission-tests-") as d:
             root = Path(d)
             (root / "static").mkdir()
+            (root / REVIEW_FILE).write_bytes(RAW_REVIEW)
             if not missing_local_app:
                 (root / "app.py").write_bytes(app)
             (root / "static" / "index.html").write_bytes(html)
@@ -147,6 +156,30 @@ class AdmissionTests(unittest.TestCase):
                 return urls[url]
 
             return admission.assess(root=root, read=read, now=NOW)
+
+    def test_unavailable_or_rewritten_review_holds_even_with_new_body_checksum(self):
+        key = admission.LIVE_URL + "/api/mesh"
+        for change in (
+            lambda r: r.update(state="UNAVAILABLE"),
+            lambda r: r.update(reviewed_utc="2000-01-01T00:00:00Z"),
+            lambda r: r["claims"][0].update(kimi="UNPROVEN"),
+            lambda r: r["claims"][1].update(start=True),
+            lambda r: r["claims"][0].update(claim="Substitution"),
+            lambda r: r["claims"][1].update(commit="a" * 40),
+            lambda r: r["claims"].reverse(),
+            lambda r: r.clear(),
+        ):
+            def alter(urls):
+                review = projection(RAW_REVIEW)
+                change(review)
+                urls[key] = api_response({"public_review": review})
+            self.assertEqual(self.run_fixture(alter=alter)["hold_checks"], ["review_projection_parity"])
+        self.assertIn("review_projection_parity", self.run_fixture(missing=key)["hold_checks"])
+
+    def test_pinned_review_file_drift_holds_even_with_correct_api(self):
+        def alter(urls):
+            urls[admission.SPACE_HUB + "/resolve/" + SHA + "/" + REVIEW_FILE] = (b"{}", {})
+        self.assertEqual(self.run_fixture(alter=alter)["hold_checks"], ["review_source_parity"])
 
     def test_all_scoped_obligations_pass(self):
         result = self.run_fixture()

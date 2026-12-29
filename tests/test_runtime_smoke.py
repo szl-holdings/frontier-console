@@ -17,18 +17,28 @@ def api(data):
                   "X-SZL-App": "frontier-console/1.3.1"}
 
 
+REVIEW = {"state": "SNAPSHOT", "claims": [{"claim": "fixture"}]}
+REVIEW_SHA = hashlib.sha256(json.dumps(REVIEW, sort_keys=True).encode()).hexdigest()
+
+
 class RuntimeSmokeTests(unittest.TestCase):
     def responses(self):
         return {
             "/": (PAGE, {"Content-Type": "text/html; charset=utf-8"}),
             "/api/health": api({"self_sha256": APP, "version": "1.3.1"}),
+            "/api/mesh": api({"public_review": REVIEW}),
             "/api/fleet": api({"source": "SNAPSHOT (SALAD_API_KEY not configured)",
                               "snapshot_ts": "2001-01-01T00:00Z"}),
         }
 
     def check(self, replies, app_sha=APP, html_sha=HTML):
         with patch.object(smoke, "get", side_effect=lambda _port, path: replies[path]):
-            return smoke.check(7860, app_sha, html_sha)
+            return smoke.check(7860, app_sha, html_sha, REVIEW_SHA)
+
+    def test_missing_and_changed_reviews_fail_with_recomputed_receipts(self):
+        for review in (None, {"state": "UNAVAILABLE"}, {**REVIEW, "claims": []}):
+            with self.subTest(review=review), self.assertRaisesRegex(ValueError, "served review"):
+                self.check({**self.responses(), "/api/mesh": api({"public_review": review})})
 
     def test_success_only_proves_source_and_snapshot(self):
         result = self.check(self.responses())
