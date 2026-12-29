@@ -115,7 +115,7 @@ def parse_envelope(body: bytes, headers: dict[str, str]) -> dict[str, Any]:
 
 
 def timestamp_fresh(ts: Any, *, now: datetime) -> bool:
-    if not isinstance(ts, str):
+    if not isinstance(ts, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", ts):
         return False
     try:
         stamp = datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -123,6 +123,44 @@ def timestamp_fresh(ts: Any, *, now: datetime) -> bool:
         return False
     age_s = (now - stamp).total_seconds()
     return -120 <= age_s <= MAX_TIMESTAMP_AGE_S
+
+
+def fleet_evidence(data: dict[str, Any], *, now: datetime) -> tuple[bool, str]:
+    """Independently recompute coverage. A healthy API can serve old or partial data."""
+    if data.get("source") != "live":
+        return False, "live Salad listing unavailable"
+    if not timestamp_fresh(data.get("ts"), now=now):
+        return False, "missing, stale or invalid provider observation time"
+    rows, coverage = data.get("active"), data.get("coverage")
+    if not isinstance(rows, list) or not isinstance(coverage, dict):
+        return False, "missing fleet evidence"
+    total, parked = data.get("total_lanes"), data.get("parked_count")
+    if (type(total) is not int or type(parked) is not int or parked < 0
+            or total != parked + len(rows)):
+        return False, "group totals do not reconcile"
+    if not rows:
+        return False, "no positive target available to verify running counts"
+    names = set()
+    observed = mismatched = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            return False, "invalid group"
+        name, desired, running = row.get("lane"), row.get("replicas"), row.get("instances")
+        if (not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,61}[a-z0-9]", name)
+                or name in names or type(desired) is not int or not 0 < desired <= 2**31 - 1):
+            return False, "invalid group identity or target"
+        names.add(name)
+        if type(running) is int and 0 <= running <= 2**31 - 1:
+            observed += 1
+            mismatched += running != desired
+    if (coverage.get("metric") != "running_count" or coverage.get("state") != "COMPLETE"
+            or type(coverage.get("requested")) is not int or coverage["requested"] != len(rows)
+            or type(coverage.get("observed")) is not int or coverage["observed"] != observed
+            or observed != len(rows)):
+        return False, f"incomplete or inconsistent running counts ({observed}/{len(rows)})"
+    if mismatched:
+        return False, f"running counts differ from demand in {mismatched} groups"
+    return True, f"reported running counts match all {observed} positive targets"
 
 
 def _classic_javascript(attrs: bytes) -> bool:
@@ -321,12 +359,7 @@ def assess(
                         canonical_app_sha is not None and data.get("self_sha256") == canonical_app_sha,
                         "API health self_sha256 must match exact canonical GitHub app.py bytes")
             elif endpoint == "fleet":
-                _result(
-                    checks, "fleet_live_provenance",
-                    data.get("source") == "live",
-                    "source=" + str(data.get("source", "UNAVAILABLE"))
-                    + "; HTTP 200 alone is NOT live Salad evidence",
-                )
+                _result(checks, "fleet_live_provenance", *fleet_evidence(data, now=now))
             elif endpoint == "hf":
                 _result(
                     checks, "hf_inventory_live",
@@ -362,6 +395,7 @@ def assess(
             "Unsigned HTTP response digests do not prove cryptographic model provenance.",
             "Historical mesh snapshots do not prove current model evaluation, signing, or training.",
             "The check never authorizes promotion, spending, GPU training, DNS, or secret use.",
+            "Reported running counts do not establish application readiness or unreported capacity.",
         ],
     }
 
