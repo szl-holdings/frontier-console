@@ -243,6 +243,7 @@ function tile(k,v,cls){return '<div class="tile"><div class="k">'+k+'</div><div 
 function tag(s,cls){return '<span class="tag '+cls+'">'+s+'</span>'}
 function esc(s){return String(s==null?"?":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 const count=n=>Number.isSafeInteger(n)&&n>=0;
+const providerCount=n=>count(n)&&n<=2147483647;
 function fleetEvidence(fl){
   if(fl.source!=="live"){
     return fl.snapshot_ts
@@ -261,11 +262,11 @@ function fleetEvidence(fl){
   let observed=0,desired=0,instances=0,drift=0;
   for(const row of rows){
     if(!row||typeof row.lane!=="string"||!/^[a-z][a-z0-9-]{0,61}[a-z0-9]$/.test(row.lane)||names.has(row.lane)||
-       !count(row.replicas)||!row.replicas)return invalid;
+       !providerCount(row.replicas)||!row.replicas)return invalid;
     names.add(row.lane);
     desired+=row.replicas;
     if(row.instances==="UNKNOWN")continue;
-    if(!count(row.instances))return invalid;
+    if(!providerCount(row.instances))return invalid;
     observed++;
     instances+=row.instances;
     if(row.instances!==row.replicas)drift++;
@@ -318,6 +319,17 @@ function watcherPanel(fl){
 }
 function render(){
   const v=document.getElementById("view");
+  try{
+    renderView(v);
+  }catch{
+    // A valid envelope can still contain a broken nested record. Never keep
+    // a previously successful render visible as evidence for this response.
+    S.live=false;
+    v.innerHTML='<section class="panel" role="alert"><h2>VIEW UNAVAILABLE</h2>'+
+      '<p class="muted">The data for this view is incomplete or invalid. Values are withheld until the next successful refresh.</p></section>';
+  }
+}
+function renderView(v){
   const d=S.data;
   // Proof-critical sections must not render fabricated data if an API fails.
   if((!d.mesh||!d.governance)&&!(S.tab==="FLEET"&&d.fleet)){

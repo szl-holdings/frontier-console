@@ -263,6 +263,22 @@ test("a suspended page expires provider counts and later the whole response", as
   assert.doesNotMatch(view.innerHTML, /SCHOLAR-V1/);
 });
 
+test("a malformed refresh clears previous counts and recovers on the next valid body", async () => {
+  const overrides = { fleet: { data: liveFleet([{lane: "gpu-a", replicas: 1, instances: 1}]) } };
+  const { run } = syntheticPull({ overrides });
+  const { view } = await run();
+  assert.match(view.innerHTML, /COUNTS MATCH/);
+  overrides.mesh = { data: {} };
+  overrides.fleet.data = liveFleet([{lane: "gpu-a", replicas: 1, instances: "UNKNOWN"}]);
+  const broken = await run();
+  assert.equal(broken.live, false);
+  assert.match(view.innerHTML, /VIEW UNAVAILABLE/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH|SCHOLAR-V1/);
+  delete overrides.mesh;
+  assert.equal((await run()).live, true);
+  assert.match(view.innerHTML, /PARTIAL/);
+});
+
 test("browser pull rejects every tampered HTTP-200 receipt instead of accepting JSON", async () => {
   const { live, stale, view } = await syntheticPull({ mutateAllBytes: true }).run();
   assert.equal(live, false);
@@ -349,6 +365,7 @@ test("malformed fleet data stays unverified even with a valid HTTP receipt", asy
     { coverage: { ...data.coverage, metric: "ready_count" } },
     { coverage: { ...data.coverage, state: "NO_DEMAND" } },
     { active: [{ ...row, instances: false }] },
+    { active: [{ ...row, replicas: 2**31, instances: 2**31 }] },
     { active: [{ ...row, lane: "<img>" }] },
     liveFleet([row, row]),
   ]) {
