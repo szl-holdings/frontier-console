@@ -176,11 +176,13 @@ function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpo
   const scope = vm.createContext({
     crypto: webcrypto,
     TextDecoder,
+    AbortController, setTimeout, clearTimeout,
     fetch,
     document: { getElementById },
   });
   vm.runInContext(source, scope, { timeout: 3000, filename: "synthetic-console.js" });
   return {
+    scope,
     async run({ tab = "OVERVIEW" } = {}) {
       await vm.runInContext("pull()", scope, { timeout: 3000 });
       if (tab !== "OVERVIEW") {
@@ -194,6 +196,72 @@ function syntheticPull({ mutateAllBytes = false, fleetSource = "live", failEndpo
     },
   };
 }
+
+test("deadlines bound fetch and body parsing and release the timer", async () => {
+  for (const stall of ["network", "body"]) {
+    const { scope } = syntheticPull();
+    const timers = new Map();
+    let signal, entered;
+    const stalled = new Promise(resolve => { entered = resolve; });
+    const block = () => { entered(); return new Promise(() => {}); };
+    const fetch = scope.fetch;
+    scope.fetch = async (url, init) => {
+      signal = init.signal;
+      if (stall === "network") return block();
+      const reply = await fetch(url);
+      return { ...reply, arrayBuffer: block };
+    };
+    scope.setTimeout = (cb, delay) => { timers.set(1, {cb, delay}); return 1; };
+    scope.clearTimeout = id => timers.delete(id);
+    const pending = scope.readFeed("fleet", 17);
+    await stalled;
+    assert.equal(timers.get(1).delay, 17);
+    assert.equal(signal.aborted, false);
+    timers.get(1).cb();
+    await assert.rejects(pending, /Feed timeout/);
+    assert.equal(signal.aborted, true);
+    assert.equal(timers.size, 0);
+  }
+});
+
+test("an older refresh cannot overwrite a newer failed feed", async () => {
+  const { scope, run } = syntheticPull();
+  const fetch = scope.fetch;
+  let release;
+  const pause = new Promise(resolve => { release = resolve; });
+  scope.fetch = async url => {
+    if (url === "/api/fleet") await pause;
+    return fetch(url);
+  };
+  const old = scope.pull();
+  scope.fetch = async url => {
+    if (url === "/api/fleet") throw Error("unavailable");
+    return fetch(url);
+  };
+  const { view, stale } = await run();
+  release();
+  await old;
+  assert.match(stale.textContent, /UNVERIFIED API: fleet/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH|NO DEMAND/);
+});
+
+test("a suspended page expires provider counts and later the whole response", async () => {
+  const data = liveFleet([{ lane: "gpu-a", replicas: 1, instances: 1 }]);
+  const now = Date.now();
+  data.ts = new Date(now - 240000).toISOString().replace(/\.\d{3}Z$/, "Z");
+  const { scope, run } = syntheticPull({ overrides: { fleet: { data } } });
+  const { view, stale } = await run();
+  assert.match(view.innerHTML, /COUNTS MATCH/);
+  scope.Date = class extends Date { static now(){ return now + 700000; } };
+  scope.expireFeeds();
+  assert.match(view.innerHTML, /STALE \/ INVALID/);
+  assert.doesNotMatch(view.innerHTML, /COUNTS MATCH/);
+  assert.match(stale.textContent, /Provider timestamp expired/);
+  scope.Date = class extends Date { static now(){ return now + 920000; } };
+  scope.expireFeeds();
+  assert.match(view.innerHTML, /FEEDS UNAVAILABLE/);
+  assert.doesNotMatch(view.innerHTML, /SCHOLAR-V1/);
+});
 
 test("browser pull rejects every tampered HTTP-200 receipt instead of accepting JSON", async () => {
   const { live, stale, view } = await syntheticPull({ mutateAllBytes: true }).run();
@@ -319,8 +387,8 @@ test("browser pull with one failing proof-critical API withholds cards", async (
 
 test("mutation sentinels prove these tests catch bypassed verification and hidden warnings", async () => {
   const unverified = JS_UNDER_TEST.replace(
-    'res[e]=await parseReceiptResponse(await fetch("/api/"+e,{cache:"no-store"}));',
-    'res[e]=await (await fetch("/api/"+e,{cache:"no-store"})).json();',
+    '.then(response=>parseReceiptResponse(response))',
+    '.then(response=>response.json())',
   );
   assert.notEqual(unverified, JS_UNDER_TEST, "source must call receipt parser in pull()");
   const unsafe = await syntheticPull({ source: unverified, mutateAllBytes: true }).run();

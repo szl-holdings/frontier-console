@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -77,3 +78,50 @@ class FleetTests(unittest.TestCase):
         for response in (first, second):
             self.assertEqual(json.loads(response.body)["data"]["ts"], stamps[0])
             self.assertEqual(response.headers["X-SZL-Receipt"], "sha256:" + hashlib.sha256(response.body).hexdigest())
+
+    def test_fleet_cache_concurrency(self):
+        # Hold the first probe until all eight requests reach the lock.
+        count_lock = threading.Lock()
+        all_arrived = threading.Event()
+        lock = threading.Lock()
+        arrivals = 0
+        observation = self.app._fleet_observation([group(0)], "2026-12-28T10:00:00Z")
+        results = [None] * 8
+        errors = []
+
+        class TrackedLock:
+            def __enter__(self):
+                nonlocal arrivals
+                with count_lock:
+                    arrivals += 1
+                    if arrivals == len(results):
+                        all_arrived.set()
+                if not lock.acquire(timeout=5):
+                    raise TimeoutError("fleet lock")
+
+            def __exit__(self, *args):
+                lock.release()
+
+        def probe():
+            if not all_arrived.wait(3):
+                raise TimeoutError("concurrent requests did not arrive")
+            return observation
+
+        def worker(i):
+            try:
+                results[i] = json.loads(self.app.fleet().body)["data"]
+            except Exception as exc:
+                errors.append(exc)
+
+        with patch.object(self.app, "_FLEET_LOCK", TrackedLock()), patch.object(
+            self.app, "_salad_fleet", side_effect=probe
+        ) as read:
+            threads = [threading.Thread(target=worker, args=(i,), daemon=True) for i in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(6)
+            self.assertFalse(any(thread.is_alive() for thread in threads))
+            read.assert_called_once()
+        self.assertEqual(errors, [])
+        self.assertEqual(results, [observation] * 8)

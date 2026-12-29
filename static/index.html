@@ -156,20 +156,67 @@ function rcp(d){
     ? "response SHA-256 checked "+d._rc.slice(0,31)+"..."
     : "UNVERIFIED — no matched response hash";
 }
-async function pull(){
-  const eps=["health","estate","hf","fleet","mesh","governance"];
-  const res={};
-  await Promise.all(eps.map(async e=>{
-    try{res[e]=await parseReceiptResponse(await fetch("/api/"+e,{cache:"no-store"}));}
-    catch(err){res[e]=null;}
-  }));
+// Bound the whole operation, including stalled bodies and receipt verification.
+async function readFeed(endpoint, timeoutMs=8000){
+  const controller=new AbortController();
+  let timer;
+  const deadline=new Promise((_,reject)=>{
+    timer=setTimeout(()=>{
+      reject(new Error("Feed timeout"));
+      controller.abort();
+    },timeoutMs);
+  });
+  try{
+    const request=fetch("/api/"+endpoint,{cache:"no-store",signal:controller.signal})
+      .then(response=>parseReceiptResponse(response));
+    return await Promise.race([request,deadline]);
+  }finally{
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+const feeds=["health","estate","hf","fleet","mesh","governance"];
+let generation=0;
+function displayFeeds(res){
   S.data=res;
-  S.live=eps.every(e=>Boolean(res[e]));
+  S.live=feeds.every(e=>Boolean(res[e]));
   const notices=auditNotices(res);
   const warning=document.getElementById("stale");
   warning.style.display=notices.length?"block":"none";
   warning.textContent=notices.join(" | ");
   render();
+}
+function expireFeeds(){
+  const now=Date.now();
+  const res={...S.data};
+  let changed=false;
+  for(const key of feeds){
+    if(res[key]&&!receiptTimestampFresh(res[key].ts,now)){
+      res[key]=null;
+      changed=true;
+    }
+  }
+  const fl=res.fleet?.data;
+  if(fl?.source==="live"&&!receiptTimestampFresh(fl.ts,now)&&!S.providerExpired){
+    S.providerExpired=true;
+    changed=true;
+  }
+  if(changed)displayFeeds(res);
+}
+async function pull(){
+  const current=++generation;
+  const res={};
+  await Promise.all(feeds.map(async e=>{
+    try{res[e]=await readFeed(e);}
+    catch(err){res[e]=null;}
+  }));
+  if(current!==generation)return;
+  S.providerExpired=false;
+  for(const e of feeds){
+    if(res[e]&&!receiptTimestampFresh(res[e].ts,Date.now()))res[e]=null;
+  }
+  document.getElementById("updated").textContent="last refresh "+new Date().toISOString().slice(0,19)+"Z";
+  displayFeeds(res);
 }
 function tabBtns(){
   const nav=document.getElementById("tabs");
@@ -282,7 +329,6 @@ function render(){
   const gov=d.governance?.data;
   const est=(d.estate&&d.estate.data)||{github:{source:"UNAVAILABLE"},site:{site_posture_measured:"UNAVAILABLE"}};
   const hf=(d.hf&&d.hf.data)||{source:"UNAVAILABLE",models:[],datasets:[],spaces:[]};
-  document.getElementById("updated").textContent="response checked "+new Date().toISOString().slice(0,19)+"Z";
   if(S.tab==="OVERVIEW"){
     const gh=est.github||{};
     const repos=gh.source==="live"&&count(gh.public_repos)?gh.public_repos:"—";
@@ -329,7 +375,11 @@ function render(){
       '</div>';
   }
 }
-function tick(){document.getElementById("clock").textContent=new Date().toISOString().slice(11,19)+"Z"}
+function tick(){
+  document.getElementById("clock").textContent=new Date().toISOString().slice(11,19)+"Z";
+  expireFeeds();
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)expireFeeds()});
 setInterval(tick,1000);tick();tabBtns();pull();setInterval(pull,30000);
 </script>
   <script src="./szl-space-hologram.js" defer data-szl-space-holo-v2="script"></script>
