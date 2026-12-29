@@ -8,8 +8,10 @@ import hashlib
 import io
 import json
 import os
+import re
 import time
 import urllib.request
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from fastapi import FastAPI
@@ -361,6 +363,41 @@ REVIEW_PATH = os.path.join(os.path.dirname(__file__), "static", "public-review.j
 REVIEW_MODELS = ("kimi-k3.1-pro:cloud", "nemotron-3.5-super:cloud")
 
 
+def _review_digest(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def valid_review_header(report: Any, now: float) -> bool:
+    """Validate metadata independently of the transport checksum."""
+    if not isinstance(report, dict) or type(report.get("schema")) is not int or report["schema"] != 1:
+        return False
+    if not _review_digest(report.get("input_sha256")):
+        return False
+    reviewed = report.get("reviewed_utc")
+    if not isinstance(reviewed, str) or not reviewed.isascii() or len(reviewed) != 20:
+        return False
+    try:
+        dt = datetime.strptime(reviewed, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    if dt.isoformat().replace("+00:00", "Z") != reviewed or dt.timestamp() > now + 120:
+        return False
+    reviewers = report.get("reviewers")
+    if not isinstance(reviewers, list) or len(reviewers) != 2:
+        return False
+    models = set()
+    for reviewer in reviewers:
+        if not isinstance(reviewer, dict):
+            return False
+        model = reviewer.get("model")
+        if not isinstance(model, str) or not model.strip() or model in models:
+            return False
+        models.add(model)
+        if not _review_digest(reviewer.get("catalog_sha256")):
+            return False
+    return True
+
+
 def public_review():
     missing = {"state": "UNAVAILABLE", "claims": []}
     try:
@@ -369,7 +406,7 @@ def public_review():
         if len(raw) > 16384 or hashlib.sha256(raw).hexdigest() != REVIEW_SHA256:
             return missing
         report = json.loads(raw)
-        if report["schema"] != 1:
+        if not valid_review_header(report, time.time()):
             return missing
         reviewers = report["reviewers"]
         if tuple(r["model"] for r in reviewers) != REVIEW_MODELS:

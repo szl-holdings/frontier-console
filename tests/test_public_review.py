@@ -30,6 +30,20 @@ class PublicReviewTests(unittest.TestCase):
                 self.assertEqual(claim[key], original["reviewers"][i]["votes"][claim["repo"]])
         self.assertFalse(json.loads(app.readyz().body)["data"]["productionAuthorization"])
 
+    def test_review_metadata(self):
+        with open(app.REVIEW_PATH, "rb") as f:
+            report = json.load(f)
+        report["reviewed_utc"] = "2026-01-01T00:00:00Z"
+        midnight = 1767225600
+        self.assertTrue(app.valid_review_header(report, midnight - 120))
+        self.assertFalse(app.valid_review_header(report, midnight - 121))
+        self.assertTrue(app.valid_review_header(report, midnight + 86400))
+        for bad in ({"schema": True}, {"reviewed_utc": "2026-02-30T00:00:00Z"},
+                    {"input_sha256": "a" * 64 + "\n"}, {"reviewers": []}):
+            self.assertFalse(app.valid_review_header({**report, **bad}, midnight))
+        report["reviewers"][0]["catalog_sha256"] = "x" * 64
+        self.assertFalse(app.valid_review_header(report, midnight))
+
     def test_missing_and_modified(self):
         for raw in (b"{}", b"x" * 17000):
             with patch.object(app.io, "open", return_value=io.BytesIO(raw)):

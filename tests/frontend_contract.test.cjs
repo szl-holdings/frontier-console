@@ -274,6 +274,20 @@ test("changing console views preserves the active button and exposes its selecte
   }
 });
 
+test("verdict requires two exact votes and explains any disagreement", () => {
+  const verdict = vm.runInContext("reviewVerdict", context);
+  assert.equal(verdict("SUPPORTED", "SUPPORTED").label, "SUPPORTED");
+  assert.match(verdict("UNPROVEN", "UNPROVEN").description, /insufficient evidence/);
+  for (const pair of [["UNPROVEN", "SUPPORTED"], ["SUPPORTED", "UNPROVEN"]]) {
+    assert.equal(verdict(...pair).label, "DISAGREEMENT");
+    assert.match(verdict(...pair).description, /linked source/);
+  }
+  for (const invalid of [null, undefined, ["SUPPORTED"], "supported", "GO"]) {
+    assert.equal(verdict("SUPPORTED", invalid), null);
+    assert.equal(verdict(invalid, "SUPPORTED"), null);
+  }
+});
+
 test("Models view distinguishes reviewed lines, disagreement and missing evidence", async () => {
   const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "../static/public-review.json"), "utf8"));
   const snapshot = {

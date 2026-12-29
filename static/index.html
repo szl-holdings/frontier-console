@@ -179,6 +179,23 @@ function panel(title,inner,rc){return '<section class="panel"><h2>'+title+'</h2>
 function tile(k,v,cls){return '<div class="tile"><div class="k">'+k+'</div><div class="v '+(cls||"")+'">'+v+'</div></div>'}
 function tag(s,cls){return '<span class="tag '+cls+'">'+s+'</span>'}
 function esc(s){return String(s==null?"?":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function reviewVerdict(kimi, nemotron) {
+  if (typeof kimi !== "string" || typeof nemotron !== "string") return null
+  const valid = ["SUPPORTED", "UNPROVEN"]
+  if (!valid.includes(kimi) || !valid.includes(nemotron)) return null
+  if (kimi === "SUPPORTED" && nemotron === "SUPPORTED") return {
+    label: "SUPPORTED", tone: "t",
+    description: "Both reviewers found support for this claim in the cited lines."
+  }
+  if (kimi === "UNPROVEN" && nemotron === "UNPROVEN") return {
+    label: "UNPROVEN", tone: "a",
+    description: "Both reviewers found insufficient evidence in the cited lines."
+  }
+  return {
+    label: "DISAGREEMENT", tone: "a",
+    description: "The reviewers disagree. Check the linked source before using this claim."
+  }
+}
 function publicReview(meshResponse){
   const review=meshResponse.data.public_review;
   const title="<b>PUBLIC EVIDENCE</b> / independent model review";
@@ -192,18 +209,19 @@ function publicReview(meshResponse){
   const badge=vote=>tag(vote==="SUPPORTED"?"Supports":"Unproven",vote==="SUPPORTED"?"t":"a");
   for(const row of review.claims){
     if(!row || !names.has(row.repo) || typeof row.claim!=="string" ||
-       ![row.kimi,row.nemotron].every(x=>["UNPROVEN","SUPPORTED"].includes(x)) ||
        !/^[0-9a-f]{40}$/.test(row.commit) ||
        ![row.start,row.end].every(Number.isSafeInteger) || row.start<1 || row.end<row.start)return unavailable();
     const path=row.repo==="szl-forge"?"training/train_wave.py":"README.md";
     const url="https://github.com/szl-holdings/"+row.repo+"/blob/"+row.commit+"/"+path+
       "#L"+row.start+"-L"+row.end;
-    const label=row.kimi!==row.nemotron?"DISAGREEMENT":row.kimi==="SUPPORTED"?"SUPPORTED":"UNPROVEN";
+    const verdict=reviewVerdict(row.kimi,row.nemotron);
+    if(!verdict)return unavailable();
     cards.push('<article class="tile"><h3>'+names.get(row.repo)+'</h3>'+
-      '<p style="margin:8px 0">'+tag(label,label==="SUPPORTED"?"t":"a")+'</p>'+
+      '<p style="margin:8px 0">'+tag(verdict.label,verdict.tone)+'</p>'+
       '<p class="muted">Claim under review</p><p>'+esc(row.claim)+'</p>'+
       '<div class="ev">Kimi K3.1 Pro '+badge(row.kimi)+'</div>'+
       '<div class="ev">Nemotron 3.5 Super '+badge(row.nemotron)+'</div>'+
+      '<p class="muted" style="margin:8px 0">'+esc(verdict.description)+'</p>'+
       '<a href="'+url+'">Source '+esc(row.commit.slice(0,8))+' · lines '+row.start+'–'+row.end+'</a></article>');
     names.delete(row.repo);
   }
